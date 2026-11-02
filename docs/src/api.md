@@ -1,5 +1,6 @@
-# API Reference
+# API
 
 ```@autodocs
 Modules = [ReparametrizableDistributions]
+Order = [:type, :function]
 ```

@@ -1,8 +1,5 @@
 using Documenter, DocumenterVitepress, ReparametrizableDistributions
 
-# The HTMXObjects embed runtime (`htmxo-embed.ts` + companion CSS) is committed
-# in `src/.vitepress/theme/`; see the note in its `index.ts` for re-syncing.
-
 makedocs(
     sitename = "ReparametrizableDistributions.jl",
     modules  = [ReparametrizableDistributions],
@@ -13,7 +10,6 @@ makedocs(
     ),
     pages = [
         "Home"    => "index.md",
-        "Gallery" => "gallery.md",
         "API"     => "api.md",
     ],
     checkdocs = :none,

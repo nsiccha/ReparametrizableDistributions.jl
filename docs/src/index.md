@@ -1,58 +1,63 @@
-```@meta
-CurrentModule = ReparametrizableDistributions
-```
+# Reparametrization primitives
 
-# ReparametrizableDistributions.jl
+ReparametrizableDistributions provides the small numerical kernels used by
+BayesianRegressionModels and WarmupHMC. Version 0.3 replaces the old transform
+hierarchy and gallery with explicit functions on caller-owned buffers.
 
-Fused bijector + log-prior-density transforms for reparametrizing
-distributions/posteriors to make them easier to sample from using MCMC
-methods.
-
-A [`FusedTransform`](@ref) jointly maps unconstrained parameters to
-constrained space *and* accumulates the log prior density (including
-Jacobian adjustments) in a single pass. This avoids the overhead and
-numerical issues of computing the transformation and its
-log-Jacobian-determinant separately.
-
-## Installation
+## Covariance Cholesky factors
 
 ```julia
-using Pkg
-Pkg.add(url="https://github.com/nsiccha/ReparametrizableDistributions.jl")
+using ReparametrizableDistributions, LinearAlgebra
+L = LowerTriangular(zeros(2, 2))
+lp, pos = lkj_cholesky!(L, [0.2, -0.1, 0.4]; eta=1.0)
 ```
 
-## Quick start
+For row `i`, the first coordinate is a log scale with a standard normal prior.
+The remaining coordinates become partial correlations `tanh(xij / sqrt(n-j))`.
+Each off-diagonal entry is the partial correlation times the row scale and
+remaining row norm; the diagonal completes that norm. The remaining squared
+norm is accumulated in log space, avoiding subtraction near unit correlation.
+
+The result includes the log-scale priors and correlation Jacobian. The LKJ
+normalizer and constant correlation-rescaling Jacobian are omitted, preserving
+BRM's convention for fixed `eta` and dimension. This API is not a normalized
+density for inferring `eta`.
+
+Only the lower triangle of `L` is written. Matrix views are supported. Inputs
+must not alias output storage; input vectors are never changed.
+
+## Simplexes
 
 ```julia
-using ReparametrizableDistributions
-
-# Standard normal prior on n parameters
-t = NormalTransform(3)
-x = randn(nparams(t))
-logd, pos = fused_logdensity(t, x)
-
-# LKJ Cholesky transform for a 3×3 correlation matrix
-t = LKJCholeskyTransform(3; eta=2.0)
-x = randn(nparams(t))
-logd, pos = fused_logdensity(t, x)
-# `t.L` now holds the constrained Cholesky factor
+weights = zeros(3)
+lp, pos = simplex!(weights, [0.3, -0.2]; alpha=1.0)
 ```
 
-## Available transforms
+At step `i`, the logit is shifted by `log(K-i)` so zero inputs give uniform
+weights. Both portions of the remaining stick are evaluated in log space.
+The returned value includes the symmetric Dirichlet normalizer and Jacobian.
+Both mutating kernels thread `(lp, pos)` through the optional `init` keyword.
 
-| Transform | Constrained space | Notes |
-|---|---|---|
-| [`NormalTransform`](@ref) | `ℝⁿ` (identity) | Standard normal prior |
-| [`AffineNormalTransform`](@ref) | `ℝⁿ` (affine) | Partial centering, Gorinova et al. 2019 |
-| [`LKJCholeskyTransform`](@ref) | Cholesky factor `L` of an `n×n` correlation matrix | LKJ(η) prior |
-| [`CorrelatedEffectsTransform`](@ref) | `n_groups × n_dims` random effects | Partial-centering wrapper around an LKJ-Cholesky factor |
+## Partial centering
 
-See the [Gallery](gallery.md) for live demos of each transform, and the
-[API Reference](api.md) for full docstrings.
+```julia
+source, target = PartiallyCentered(0.0), PartiallyCentered(1.0)
+logjac, y = reparam(target, source, 0.5, 2.0, log(3.0))
+```
 
-## See also
+A coordinate with centering `c` is `c*loc + exp(c*log_scale)*z`. Therefore
+`reparam` computes `logjac = (target.c-source.c)*log_scale` and
+`y = target.c*loc + (x-source.c*loc)*exp(logjac)`. Plain multiplication preserves
+the nonzero derivative when the centered residual is exactly zero.
 
-- [WarmupHMC.jl](https://github.com/nsiccha/WarmupHMC.jl) — adaptive HMC
-  warm-up that picks the centering parameter for these transforms.
-- [StanBlocks.jl](https://github.com/nsiccha/StanBlocks.jl) — Stan-model DSL
-  that uses related reparametrizations.
+The overload accepting `g` returns `g/exp(logjac)` as a third value. This is
+coordinate-gradient transport with fixed location and scale. Adaptive centering
+selection and differentiation of parameter-dependent locations/scales stay in
+the consumer.
+
+## Migration
+
+Use `lkj_cholesky!` in place of `LKJCholeskyTransform` plus `fused_logdensity`.
+Use `PartiallyCentered` and `reparam` for the scalar affine map, and
+Distributions.jl for normal log densities. The unused transform wrappers,
+`constrain`, `nparams`, and web gallery were removed in 0.3.0.
