@@ -16,12 +16,6 @@ import SidebarDrawerToggle from '@/SidebarDrawerToggle.vue'
 
 import { enhanceAppWithTabs } from 'vitepress-plugin-tabs/client'
 
-// Committed copy of HTMXObjects/assets/vitepress/htmxo-embed.ts (with its
-// htmxo-gallery.css + htmxo-syntax.css siblings), so the docs build does not
-// need HTMXObjects. Don't edit in place — edit the upstream, then re-sync with
-// `HTMXObjects.vitepress_theme_install("docs/src/.vitepress/theme")`.
-import { setupHtmxoEmbed } from './htmxo-embed'
-
 import '@nolebase/vitepress-plugin-enhanced-readabilities/client/style.css'
 import './style.css' // You could setup your own, or else a default will be copied.
 import './docstrings.css' // You could setup your own, or else a default will be copied.
@@ -41,16 +35,11 @@ export const Theme: ThemeConfig = {
       'nav-bar-content-before': () => h(SidebarDrawerToggle),
     })
   },
-  enhanceApp({ app, router, siteData }) {
+  enhanceApp({ app }) {
     enhanceAppWithTabs(app);
     app.component('VersionPicker', VersionPicker);
     app.component('AuthorBadge', AuthorBadge)
     app.component('Authors', Authors)
-    // HTMXObjects embed wiring: data-hx-base resolution + SPA route
-    // re-process + .htmxo-embed link rewriting. ReparametrizableDistributions
-    // uses `/live-rd` (matches the Vite proxy in config.mts and committed
-    // recordings under public/live-rd/).
-    setupHtmxoEmbed(router, { proxyPrefix: '/live-rd' });
   }
 }
 export default Theme
