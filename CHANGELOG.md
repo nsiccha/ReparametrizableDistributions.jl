@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1
+
+- Add `dirichlet_log_simplex!(log_values, x; alpha, centering=0, init)` for a
+  Dirichlet whose concentration is a model parameter. It writes `log w` of the
+  simplex from `K-1` coordinates, takes a vector or scalar concentration, and
+  returns the Dirichlet log density plus log Jacobian, normalizer included,
+  threaded through `(lp, pos)`. The default stick frame is fully non-centred,
+  `logit V_k = log σ(s_k)/a_k - log σ(-s_k)/b_k`, which removes the funnel
+  between a weight and a small sampled concentration. `centering` takes a
+  number or a function of the concentration (`1` is the centred logistic stick).
+  The density is accumulated per stick without forming the weights, so it stays
+  finite and exact where they underflow, and it is differentiable in the
+  concentration. This matches StanBlocks' `dirichlet_stick_log_simplex` /
+  `dirichlet_stick_lpdf`.
+
 ## 0.3.0
 
 Breaking rebuild as the reparametrization primitives used by BayesianRegressionModels

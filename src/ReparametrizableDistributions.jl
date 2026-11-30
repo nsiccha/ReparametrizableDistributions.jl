@@ -3,9 +3,9 @@ module ReparametrizableDistributions
 using Distributions: Normal, logpdf
 using LinearAlgebra: checksquare
 using LogExpFunctions: log1pexp
-using SpecialFunctions: loggamma
+using SpecialFunctions: loggamma, logbeta
 
-export advance!!, lkj_cholesky!, simplex!, PartiallyCentered, reparam
+export advance!!, lkj_cholesky!, simplex!, dirichlet_log_simplex!, PartiallyCentered, reparam
 
 """
     advance!!(x, pos)
@@ -21,6 +21,7 @@ one-based vector; neither method changes the vector.
 
 include("lkj_cholesky.jl")
 include("simplex.jl")
+include("dirichlet_simplex.jl")
 include("partial_centering.jl")
 
 end
