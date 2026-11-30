@@ -1,0 +1,117 @@
+"""
+    dirichlet_log_simplex!(log_values, x; alpha, centering=0, init=(0.0, 0)) -> (lp, pos)
+
+Write `log w` of a `K`-component simplex `w ~ Dirichlet(alpha)` into
+`log_values`, from `K-1` unconstrained coordinates of `x`, and return the log
+density of those coordinates threaded through `(lp, pos)` in `init`. Use it
+when the concentration is a model parameter: the weights are never formed, so
+the density stays finite and exact where they underflow, and the frame removes
+the funnel between a weight and a small sampled concentration.
+
+`alpha` is a vector of `K` concentrations or one scalar for the symmetric
+`Dirichlet(K, alpha)`; every concentration must be positive and finite. `alpha`
+may depend on other parameters, and the result is differentiable in it.
+`log_values` is caller-owned output and must not alias `x` or `alpha`. Use
+`exp.(log_values)` where the weights themselves are needed; a weight below
+`floatmin` then rounds to zero while its logarithm and the density stay exact.
+
+Stick `k` is `V_k ~ Beta(a_k, b_k)`, with `b_k = a_{k+1} + … + a_K`, and
+`w_k = V_k * prod((1 - V_j) for j < k)`. Coordinate `s_k` gives it through
+
+    logit V_k = log σ(s_k) / A_k - log σ(-s_k) / B_k
+
+with stick scales `A_k = a_k^(1-c)` and `B_k = b_k^(1-c)`. The default
+`centering=0` is the fully non-centred frame, `A_k = a_k` and `B_k = b_k`: the
+standard deviation of `s_k` stays between about 1.35 and 2 for stick
+concentrations `a_k`, `b_k` from 0.005 to 1.3, so a small sampled concentration
+does not rescale its coordinate.
+`centering=1` gives `logit V_k = s_k`, the centred logistic stick. `centering`
+may also be a function from a concentration to its centring, applied to
+`a_k` and `b_k` separately. For example, `a -> a^2 / (a^2 + 1)` keeps sticks
+with large, informative concentrations centred and leaves small ones
+non-centred.
+
+`lp` adds, per stick, `log Beta(V_k | a_k, b_k) + log |dV_k/ds_k|`, computed
+without forming `V_k`. Their sum equals
+`logpdf(Dirichlet(alpha), w) + log|det(dw[1:K-1]/ds)|`, including the
+normalizer. It is not split into those two terms, because both grow like
+`log σ(s_k) / a_k` and cancel at small concentrations.
+
+The cost is linear in `K`. The suffix sums `b_k` are accumulated exactly from
+the end, in `log_values` before it is overwritten, so a large concentration
+never swamps a small one. `K ≥ 1`; `K = 1` writes `log_values[1] = 0` and
+consumes nothing. The same frame, with this default, is StanBlocks'
+`dirichlet_stick_log_simplex`/`dirichlet_stick_lpdf` for Stan programs.
+"""
+# `centering::C` makes Julia specialize on a function-valued centring, which
+# it otherwise passes through to `_stick_scale` unspecialized.
+function dirichlet_log_simplex!(log_values::AbstractVector, x::AbstractVector;
+                                alpha, centering::C=0, init=(0.0, 0)) where {C}
+    K = length(log_values)
+    K > 0 || throw(ArgumentError("a simplex needs at least one component"))
+    Base.require_one_based_indexing(log_values, x)
+    _check_concentrations(alpha, K)
+    _store_tail_concentrations!(log_values, alpha)
+    lp, pos = init
+    log_rest = zero(lp)
+    for k in 1:K-1
+        s, pos = advance!!(x, pos)
+        a = _concentration(alpha, k)
+        b = _tail_concentration(log_values, alpha, k, K)
+        A, log_A = _stick_scale(centering, a)
+        B, log_B = _stick_scale(centering, b)
+        log_sig, log_sig_neg = -log1pexp(-s), -log1pexp(s)  # log σ(s), log σ(-s)
+        t = log_sig / A - log_sig_neg / B                   # logit V_k
+        log_v, log_1mv = -log1pexp(-t), -log1pexp(t)        # log V_k, log(1 - V_k)
+        log_values[k] = log_rest + log_v
+        log_rest += log_1mv
+        # Beta(V_k | a, b) |dV_k/ds_k|, with dV/ds = V (1 - V) dt/ds and
+        # log(dt/ds) = log(σ(-s)/A + σ(s)/B) = log σ(-s) - log A + log1pexp(s + log A - log B).
+        # Every step is log1pexp, smooth at the ties p == q and A == B where
+        # an AD of logaddexp's tie branch loses half the derivative.
+        lp += a * log_v + b * log_1mv - logbeta(a, b) +
+              log_sig_neg - log_A + log1pexp(s + log_A - log_B)
+    end
+    log_values[K] = log_rest
+    lp, pos
+end
+
+_check_concentrations(alpha::Real, K) =
+    0 < alpha < Inf || throw(DomainError(alpha, "Dirichlet concentration must be positive and finite"))
+
+function _check_concentrations(alpha::AbstractVector, K)
+    length(alpha) == K || throw(DimensionMismatch(
+        "a $K-component simplex needs $K concentrations, got $(length(alpha))"))
+    Base.require_one_based_indexing(alpha)
+    for a in alpha
+        0 < a < Inf || throw(DomainError(alpha, "Dirichlet concentrations must be positive and finite"))
+    end
+    nothing
+end
+
+_concentration(alpha::Real, k) = alpha
+_concentration(alpha::AbstractVector, k) = alpha[k]
+
+# b_k = a_{k+1} + … + a_K. A symmetric concentration needs no storage; a
+# vector's suffix sums are accumulated from the end into log_values[1:K-1],
+# which the forward pass reads at stick k before writing log w_k there.
+_store_tail_concentrations!(log_values, alpha::Real) = nothing
+function _store_tail_concentrations!(log_values, alpha::AbstractVector)
+    tail = zero(eltype(alpha))
+    for k in length(log_values):-1:2
+        tail += alpha[k]
+        log_values[k-1] = tail
+    end
+    nothing
+end
+_tail_concentration(log_values, alpha::Real, k, K) = (K - k) * alpha
+_tail_concentration(log_values, alpha::AbstractVector, k, K) = log_values[k]
+
+# Stick scale concentration^(1-c) and its logarithm. c = 0 returns the
+# concentration itself, so the default frame is exactly A = a, B = b.
+@inline function _stick_scale(c::Real, concentration)
+    iszero(c) && return (float(concentration), log(concentration))
+    log_scale = (1 - c) * log(concentration)
+    exp(log_scale), log_scale
+end
+@inline _stick_scale(c, concentration) = _stick_scale(c(concentration), concentration)

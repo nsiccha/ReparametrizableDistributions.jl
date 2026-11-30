@@ -16,6 +16,23 @@ function simplex_objective(x)
     lp + sum(abs2, y)
 end
 
+# v = [s; log concentrations]: the concentration is a model parameter.
+function dirichlet_objective(v, centering)
+    K = (length(v) + 1) ÷ 2
+    lw = zeros(eltype(v), K)
+    lp, _ = dirichlet_log_simplex!(lw, view(v, 1:K-1); alpha=exp.(v[K:end]), centering)
+    lp + sum(lw)
+end
+dirichlet_objective(v) = dirichlet_objective(v, 0)
+dirichlet_objective_centred(v) = dirichlet_objective(v, a -> a^2 / (a^2 + 1))
+
+# v = [s; log concentration] of the symmetric Dirichlet(K, alpha).
+function symmetric_dirichlet_objective(v)
+    lw = zeros(eltype(v), length(v))
+    lp, _ = dirichlet_log_simplex!(lw, view(v, 1:length(v)-1); alpha=exp(v[end]))
+    lp + sum(lw)
+end
+
 # All five arguments participate in the derivative, including at a zero residual.
 function centering_objective(v)
     ljac, y = reparam(PartiallyCentered(v[1]), PartiallyCentered(v[2]), v[3], v[4], v[5])
@@ -38,6 +55,23 @@ end
         fd = FiniteDifferences.grad(FD, simplex_objective, x)[1]
         @test all(isfinite, ad)
         @test ad ≈ fd rtol=1e-7 atol=1e-8
+    end
+    # Includes concentrations 1e-4..1e-3, where the first weights underflow,
+    # and zeros, where the last stick's two log-sums tie (a == b, A == B).
+    for v in (zeros(7), [0.2, -0.5, 0.8, log(0.3), 0., log(2.), log(5.)],
+              [0., 1.5, -0.4, log(1e-4), log(0.5), log(2.), log(1e-3)])
+        for f in (dirichlet_objective, dirichlet_objective_centred)
+            ad = reverse_gradient(f, v)
+            fd = FiniteDifferences.grad(FD, f, v)[1]
+            @test all(isfinite, ad)
+            @test ad ≈ fd rtol=1e-6 atol=1e-8
+        end
+    end
+    # zeros: the last stick has a == b and A == B, so both log-sums tie at s = 0.
+    for v in (zeros(3), [0.3, -0.2, 0.], [0.3, -0.2, 0.5, log(1e-3)])
+        ad = reverse_gradient(symmetric_dirichlet_objective, v)
+        fd = FiniteDifferences.grad(FD, symmetric_dirichlet_objective, v)[1]
+        @test ad ≈ fd rtol=1e-6 atol=1e-8
     end
     for a in (0., 0.3, 1.), b in (0., 0.7, 1.)
         loc, ls = 1.7, log(2.3)

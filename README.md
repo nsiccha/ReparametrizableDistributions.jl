@@ -29,6 +29,21 @@ normalizer and the constant Jacobian of correlation rescaling. Use it with
 fixed dimension and `eta`, not to compare or infer `eta`. `simplex!` includes
 the symmetric Dirichlet normalizer.
 
+When the Dirichlet concentration is itself a parameter, use
+`dirichlet_log_simplex!` instead. It takes a vector (or scalar) concentration
+and writes the simplex's logarithms rather than the weights:
+
+```julia
+log_weights = zeros(3)
+lp, pos = dirichlet_log_simplex!(log_weights, [0.3, -0.2]; alpha=[0.01, 0.5, 2.0])
+```
+
+Its default stick frame is non-centred in the concentration, so a small sampled
+concentration does not form a funnel with its weights. Its density, normalizer
+included, stays finite where `exp.(log_weights)` underflows. `centering=1` gives
+the centred logistic stick, and a function such as `a -> a^2 / (a^2 + 1)`
+centres each stick by its concentration.
+
 `reparam(target, source, x, g, loc, log_scale)` also returns the coordinate
 gradient `g / exp(logjac)` for fixed location and scale. Sampler adaptation,
 model grouping, and distribution selection belong to the consumers.
@@ -42,8 +57,8 @@ own output buffer. For scalar partial centering, replace `AffineNormalTransform`
 with `PartiallyCentered` and `reparam`; evaluate any needed normal density
 with Distributions.jl. The remaining transform wrappers and gallery are removed.
 
-Consumers require `[compat] ReparametrizableDistributions = "0.3"`. Until
-registration, pin the approved 0.3.0 commit on the repository's `dev` branch
+Consumers require `[compat] ReparametrizableDistributions = "0.3"`, or `"0.3.1"`
+for `dirichlet_log_simplex!`. Until registration, pin the approved commit on the repository's `dev` branch
 using a git source; a version in Project.toml alone does not register a release.
 
 ## Tests
