@@ -1,0 +1,12 @@
+/* Override default DocumenterVitepress styles here.
+   This file is loaded after style.css, so rules here take precedence. */
+
+/* Keep the complete package name visible in the sidebar's fixed width. */
+.VPNavBarTitle .title,
+.VPNavBarTitle .title span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}

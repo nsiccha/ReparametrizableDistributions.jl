@@ -1,4 +1,5 @@
 figs
 .vscode
 Manifest.toml
+!/docs/Manifest.toml
 /test/LocalPreferences.toml

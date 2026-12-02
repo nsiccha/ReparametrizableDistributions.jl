@@ -1,3 +1,5 @@
+# `centering::C` makes Julia specialize on a function-valued centring, which
+# it otherwise passes through to `_stick_scale` unspecialized.
 """
     dirichlet_log_simplex!(log_values, x; alpha, centering=0, init=(0.0, 0)) -> (lp, pos)
 
@@ -45,8 +47,6 @@ precision and range. `K ≥ 1`; `K = 1` writes `log_values[1] = 0` and
 consumes nothing. The same frame, with this default, is StanBlocks'
 `dirichlet_stick_log_simplex`/`dirichlet_stick_lpdf` for Stan programs.
 """
-# `centering::C` makes Julia specialize on a function-valued centring, which
-# it otherwise passes through to `_stick_scale` unspecialized.
 function dirichlet_log_simplex!(log_values::AbstractVector, x::AbstractVector;
                                 alpha, centering::C=0, init=(0.0, 0)) where {C}
     K = length(log_values)
