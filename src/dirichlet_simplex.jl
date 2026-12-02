@@ -37,9 +37,11 @@ without forming `V_k`. Their sum equals
 normalizer. It is not split into those two terms, because both grow like
 `log σ(s_k) / a_k` and cancel at small concentrations.
 
-The cost is linear in `K`. The suffix sums `b_k` are accumulated exactly from
-the end, in `log_values` before it is overwritten, so a large concentration
-never swamps a small one. `K ≥ 1`; `K = 1` writes `log_values[1] = 0` and
+The cost is linear in `K`. The suffix sums `b_k` are accumulated from the end
+in floating-point arithmetic, so an earlier large concentration never swamps
+a later small one. They reuse `log_values` when its element type can hold the
+promoted concentration type; otherwise a temporary vector preserves their
+precision and range. `K ≥ 1`; `K = 1` writes `log_values[1] = 0` and
 consumes nothing. The same frame, with this default, is StanBlocks'
 `dirichlet_stick_log_simplex`/`dirichlet_stick_lpdf` for Stan programs.
 """
@@ -51,13 +53,13 @@ function dirichlet_log_simplex!(log_values::AbstractVector, x::AbstractVector;
     K > 0 || throw(ArgumentError("a simplex needs at least one component"))
     Base.require_one_based_indexing(log_values, x)
     _check_concentrations(alpha, K)
-    _store_tail_concentrations!(log_values, alpha)
+    tails = _tail_concentrations(log_values, alpha)
     lp, pos = init
     log_rest = zero(lp)
     for k in 1:K-1
         s, pos = advance!!(x, pos)
         a = _concentration(alpha, k)
-        b = _tail_concentration(log_values, alpha, k, K)
+        b = _tail_concentration(tails, alpha, k, K)
         A, log_A = _stick_scale(centering, a)
         B, log_B = _stick_scale(centering, b)
         log_sig, log_sig_neg = -log1pexp(-s), -log1pexp(s)  # log σ(s), log σ(-s)
@@ -93,24 +95,27 @@ _concentration(alpha::Real, k) = alpha
 _concentration(alpha::AbstractVector, k) = alpha[k]
 
 # b_k = a_{k+1} + … + a_K. A symmetric concentration needs no storage; a
-# vector's suffix sums are accumulated from the end into log_values[1:K-1],
-# which the forward pass reads at stick k before writing log w_k there.
-_store_tail_concentrations!(log_values, alpha::Real) = nothing
-function _store_tail_concentrations!(log_values, alpha::AbstractVector)
-    tail = zero(eltype(alpha))
+# vector's suffix sums normally reuse log_values[1:K-1]. Do not wrap integer
+# sums or narrow the concentrations just because the output has lower precision.
+_tail_concentrations(log_values, alpha::Real) = nothing
+function _tail_concentrations(log_values, alpha::AbstractVector)
+    T = float(promote_type(eltype(log_values), eltype(alpha)))
+    tails = T === eltype(log_values) ? log_values : similar(log_values, T, length(log_values) - 1)
+    tail = zero(T)
     for k in length(log_values):-1:2
         tail += alpha[k]
-        log_values[k-1] = tail
+        tails[k-1] = tail
     end
-    nothing
+    tails
 end
-_tail_concentration(log_values, alpha::Real, k, K) = (K - k) * alpha
-_tail_concentration(log_values, alpha::AbstractVector, k, K) = log_values[k]
+_tail_concentration(tails, alpha::Real, k, K) = (K - k) * float(alpha)
+_tail_concentration(tails, alpha::AbstractVector, k, K) = tails[k]
 
-# Stick scale concentration^(1-c) and its logarithm. c = 0 returns the
-# concentration itself, so the default frame is exactly A = a, B = b.
+# Stick scale concentration^(1-c) and its logarithm. The integer default
+# returns the concentration exactly. A floating-point centering must keep its
+# derivative at zero, including when a concentration-dependent function returns 0.
 @inline function _stick_scale(c::Real, concentration)
-    iszero(c) && return (float(concentration), log(concentration))
+    c isa Integer && iszero(c) && return (float(concentration), log(concentration))
     log_scale = (1 - c) * log(concentration)
     exp(log_scale), log_scale
 end

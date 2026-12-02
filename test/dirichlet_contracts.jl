@@ -1,0 +1,73 @@
+using Test, Enzyme, FiniteDifferences
+using ReparametrizableDistributions
+
+@testset "Dirichlet concentration arithmetic and output precision" begin
+    s = [0.2, -0.3]
+    for a in (Int8[1, 100, 100], UInt8[1, 200, 200],
+              fill(typemax(Int), 3), typemax(Int))
+        reference = zeros(3)
+        expected = dirichlet_log_simplex!(reference, s; alpha=Float64.(a))
+        actual = zeros(3)
+        saved = copy(a)
+        result = dirichlet_log_simplex!(actual, s; alpha=a)
+        @test all(isfinite, actual)
+        @test isfinite(result[1])
+        @test result[1] ≈ expected[1]
+        @test result[2] == expected[2]
+        @test actual ≈ reference
+        @test a == saved
+    end
+
+    # These log weights fit comfortably in Float32, even though the
+    # concentration suffixes do not: output storage is not a scratch-type limit.
+    a = [1., 1e-50, 1e-50]
+    saved_a, saved_s = copy(a), copy(s)
+    reference = zeros(3)
+    expected = dirichlet_log_simplex!(reference, s; alpha=a, centering=1)
+    storage = fill(7f0, 7)
+    output = view(storage, 2:2:6)
+    lp, pos = dirichlet_log_simplex!(output, s; alpha=a, centering=1)
+    @test pos == 2
+    @test isfinite(lp)
+    @test lp ≈ expected[1]
+    @test output ≈ Float32.(reference)
+    @test storage[1:2:7] == fill(7f0, 4)
+    @test a == saved_a
+    @test s == saved_s
+end
+
+function zero_centering_objective(v)
+    lw = zeros(3)
+    lp, _ = dirichlet_log_simplex!(lw, [0.2, -0.3]; alpha=[0.7, 1.3, 2.], centering=v[1])
+    lp + sum(lw)
+end
+
+function zero_function_centering_objective(v)
+    lw = zeros(2)
+    # At a == 2, this function is zero but its derivative is not zero.
+    lp, _ = dirichlet_log_simplex!(lw, [0.2]; alpha=v, centering=a -> (a - 2) / 4)
+    lp + sum(lw)
+end
+
+@testset "Dirichlet derivatives through zero centering" begin
+    for (f, v) in ((zero_centering_objective, [0.]),
+                   (zero_function_centering_objective, [2., 3.]))
+        dv = zero(v)
+        Enzyme.autodiff(Reverse, Const(f), Active, Duplicated(v, dv))
+        expected = FiniteDifferences.grad(central_fdm(5, 1), f, v)[1]
+        @test all(isfinite, dv)
+        @test dv ≈ expected rtol=1e-7 atol=1e-8
+        @test abs(expected[1]) > 1e-3
+    end
+end
+
+function dirichlet_contract_allocations(lw, s, a, centering::C) where {C}
+    dirichlet_log_simplex!(lw, s; alpha=a, centering)
+    @allocated dirichlet_log_simplex!(lw, s; alpha=a, centering)
+end
+
+@testset "Dirichlet existing allocation contract" begin
+    for a in (0.3, [0.3, 0.7, 2.]), c in (0, 0.0, 1, 0.4, a -> a^2 / (a^2 + 1))
+        @test dirichlet_contract_allocations(zeros(3), [0.2, -0.3], a, c) == 0
+    end
+end

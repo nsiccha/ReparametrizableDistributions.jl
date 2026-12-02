@@ -2,6 +2,9 @@
 
 ## 0.3.1
 
+- Fix integer overflow and mixed-precision scratch storage in log-simplex
+  concentration sums, and preserve derivatives through floating-point centering
+  at zero. Existing Float64 calls retain their allocation-free storage path.
 - Add `dirichlet_log_simplex!(log_values, x; alpha, centering=0, init)` for a
   Dirichlet whose concentration is a model parameter. It writes `log w` of the
   simplex from `K-1` coordinates, takes a vector or scalar concentration, and
