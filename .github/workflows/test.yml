@@ -1,0 +1,38 @@
+name: Run tests
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+
+jobs:
+  test:
+    # The published native artifact currently supports this target only.
+    # Extend coverage when matching current-stable and other-platform bundles
+    # are published; never substitute the stock Enzyme JLL for missing ones.
+    runs-on: ubuntu-24.04
+    env:
+      JULIA_PKG_PRECOMPILE_AUTO: '0'
+      JULIA_LOAD_PATH: '@:@stdlib'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.10'
+      - uses: julia-actions/cache@v3
+      - name: Install reviewed dependencies and native artifact
+        run: julia --startup-file=no test/setup_ci.jl "$RUNNER_TEMP/Enzyme.jl"
+      - name: Verify loaded native provenance and derivative canaries
+        run: julia --startup-file=no --project=test "$RUNNER_TEMP/Enzyme.jl/deps/dogfood-libenzyme/canaries.jl"
+      - name: Run package tests
+        run: julia --startup-file=no --project=test test/runtests.jl
