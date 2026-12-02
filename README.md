@@ -63,10 +63,21 @@ using a git source; a version in Project.toml alone does not register a release.
 
 ## Tests
 
+The public setup supports Julia 1.10 on Ubuntu 24.04 x86_64. It selects the
+reviewed Enzyme source and matching native artifact, verifies the downloaded
+libraries, and keeps EnzymeCore in the same checkout. Keep that checkout for
+the lifetime of the test environment.
+
 ```sh
-julia --project=test -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
-julia --project=test test/runtests.jl
+enzyme_dir="$(mktemp -d)/Enzyme.jl"
+julia --startup-file=no test/setup_ci.jl "$enzyme_dir"
+julia --startup-file=no --project=test "$enzyme_dir/deps/dogfood-libenzyme/canaries.jl"
+julia --startup-file=no --project=test test/runtests.jl
 ```
+
+The canaries check the loaded library hashes and declared native build before
+the package tests. Other Julia versions and platforms need matching published
+native artifacts before they can use this setup.
 
 Tests use Distributions, FiniteDifferences and Enzyme to check densities,
 Jacobians, input preservation, matrix views, extreme coordinates and zero-point
