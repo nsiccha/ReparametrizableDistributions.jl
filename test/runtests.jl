@@ -321,4 +321,5 @@ end
 end
 
 include("autodiff.jl")
+include("dirichlet_contracts.jl")
 include("changelog.jl")
