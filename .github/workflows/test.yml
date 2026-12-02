@@ -20,6 +20,7 @@ jobs:
     # Extend coverage when matching current-stable and other-platform bundles
     # are published; never substitute the stock Enzyme JLL for missing ones.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       JULIA_PKG_PRECOMPILE_AUTO: '0'
       JULIA_LOAD_PATH: '@:@stdlib'
