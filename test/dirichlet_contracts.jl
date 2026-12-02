@@ -61,7 +61,7 @@ end
     end
 end
 
-function dirichlet_contract_allocations(lw, s, a, centering)
+function dirichlet_contract_allocations(lw, s, a, centering::C) where {C}
     dirichlet_log_simplex!(lw, s; alpha=a, centering)
     @allocated dirichlet_log_simplex!(lw, s; alpha=a, centering)
 end
