@@ -4,5 +4,9 @@ DocumenterVitepress = "4710194d-e776-4893-9690-8d956a29c365"
 NodeJS = "2bd173c7-0d6d-553b-b6af-13a54713934c"
 ReparametrizableDistributions = "7d03e222-df96-4b80-bcdc-d089be88b5f2"
 
+[compat]
+DocumenterVitepress = "0.3.14"
+NodeJS = "2.0.2"
+
 [sources.ReparametrizableDistributions]
 path = ".."
