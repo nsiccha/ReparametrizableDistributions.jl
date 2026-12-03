@@ -321,5 +321,6 @@ end
 end
 
 include("autodiff.jl")
+include("partial_centering.jl")
 include("dirichlet_contracts.jl")
 include("changelog.jl")
