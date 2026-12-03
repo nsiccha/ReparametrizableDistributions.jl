@@ -11,6 +11,12 @@ struct PartiallyCentered{C}
     c::C
 end
 
+# Real-valued affine arithmetic must not inherit machine integers' modular
+# subtraction. Widen integer operands before arithmetic, keeping exact integer
+# residuals (including adjacent large integers) and floating-point types intact.
+@inline _reparam_operand(x) = x
+@inline _reparam_operand(x::Union{Signed,Unsigned}) = signed(widen(x))
+
 """
     reparam(target::PartiallyCentered, source::PartiallyCentered,
             x::Real, loc::Real, log_scale::Real) -> (logjac, y)
@@ -24,10 +30,12 @@ the caller's density differentiation.
 """
 @inline function reparam(target::PartiallyCentered, source::PartiallyCentered,
                          x::Real, loc::Real, log_scale::Real)
-    logjac = log_scale * (target.c - source.c)
+    target_c, source_c = _reparam_operand(target.c), _reparam_operand(source.c)
+    x, loc, log_scale = _reparam_operand(x), _reparam_operand(loc), _reparam_operand(log_scale)
+    logjac = log_scale * (target_c - source_c)
     # Keep plain multiplication: xexpy returns a constant zero at a zero
     # residual, erasing the nonzero coordinate derivative exp(logjac).
-    y = target.c * loc + (x - source.c * loc) * exp(logjac)
+    y = target_c * loc + (x - source_c * loc) * exp(logjac)
     logjac, y
 end
 
