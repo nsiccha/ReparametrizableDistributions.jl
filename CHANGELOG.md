@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+
+- Support ReactiveKernels 0.2 in the optional JAX extension while retaining
+  support for the 0.1 series from 0.1.672.
+
 ## 0.3.2
 
 - Add an optional ReactiveKernels extension for JAX emission of
