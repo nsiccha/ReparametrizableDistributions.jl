@@ -77,9 +77,11 @@ with `PartiallyCentered` and `reparam`; evaluate any needed normal density
 with Distributions.jl. The remaining transform wrappers and gallery are removed.
 
 Consumers require `[compat] ReparametrizableDistributions = "0.3"`, or `"0.3.1"`
-for `dirichlet_log_simplex!`. For JAX emission use `"0.3.2"` with ReactiveKernels
-`"0.1.672"`. Until registration, pin the approved commit on the repository's `dev` branch
-using a git source; a version in Project.toml alone does not register a release.
+for `dirichlet_log_simplex!`. JAX emission starts at version 0.3.2 with
+ReactiveKernels 0.1.672. To allow both ReactiveKernels 0.1 and 0.2, use
+`ReparametrizableDistributions = "0.3.4"` and `ReactiveKernels = "0.1.672, 0.2"`.
+Until registration, pin the approved commit on the repository's `dev` branch
+using a git source. A version in Project.toml alone does not register a release.
 
 ## Tests
 
