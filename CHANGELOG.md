@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- Add an optional ReactiveKernels extension for JAX emission of
+  `dirichlet_log_simplex!(log_weights, x; alpha=a)`. A learned scalar concentration
+  and the stick coordinates remain differentiable through the normalized density
+  and the written log weights, including where a weight underflows.
+
 ## 0.3.1
 
 - Fix integer overflow and mixed-precision scratch storage in log-simplex

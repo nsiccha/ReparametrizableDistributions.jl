@@ -324,3 +324,7 @@ include("autodiff.jl")
 include("partial_centering.jl")
 include("dirichlet_contracts.jl")
 include("changelog.jl")
+
+if Base.find_package("ReactiveKernels") !== nothing
+    include("reactivekernels.jl")
+end
