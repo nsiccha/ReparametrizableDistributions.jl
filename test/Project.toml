@@ -18,6 +18,7 @@ ReparametrizableDistributions = {path = ".."}
 Enzyme = "0.13"
 EnzymeCore = "0.8"
 FiniteDifferences = "0.12"
+Test = "<0.0.1, 1"
 
 [extras]
 Enzyme_jll = "7cc45869-7501-5eee-bdea-0790c847d4ef"
