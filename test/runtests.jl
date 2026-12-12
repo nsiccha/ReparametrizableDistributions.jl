@@ -154,6 +154,32 @@ end
     end
 end
 
+@testset "invalid concentrations fail before reading or writing" begin
+    init = (2., 1)
+    for bad in (Inf, -Inf, NaN, 0., -1.), n in (0, 2)
+        w = fill(17., max(1, n))
+        L = fill(17., n, n)
+        # With only the prefix present, reading a coordinate would raise
+        # BoundsError. Also check with enough input for the whole transform.
+        for x in ([8.], [8., 0., 0., 0.])
+            saved = copy(x)
+            @test_throws DomainError simplex!(w, x; alpha=bad, init)
+            @test_throws DomainError lkj_cholesky!(L, x; eta=bad, init)
+            @test x == saved
+            @test all(==(17.), w)
+            @test all(==(17.), L)
+        end
+    end
+    x = [8., 0., 0., 0.]
+    w, L = fill(17., 2), fill(17., 2, 2)
+    lp, pos = simplex!(w, x; alpha=2., init)
+    @test isfinite(lp) && pos == 2
+    @test w == [0.5, 0.5]
+    lp, pos = lkj_cholesky!(L, x; eta=2., init)
+    @test isfinite(lp) && pos == 4
+    @test L == [1. 17.; 0. 1.]
+end
+
 # Independent construction of the Dirichlet stick frame from its definition:
 # logit V_k from s_k, then log w_k = log V_k + sum(log(1 - V_j), j < k).
 # Run in BigFloat, where neither a weight nor its complement rounds away.

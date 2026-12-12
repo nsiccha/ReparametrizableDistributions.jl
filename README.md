@@ -22,6 +22,9 @@ Both mutating transforms accept `init=(lp, pos)` to consume part of a larger
 parameter vector and return the updated pair. Allocate their output buffers
 independently from the input. `lkj_cholesky!` accepts a dense matrix, matrix
 view, or `LowerTriangular` and writes only the lower triangle.
+All simplex and LKJ concentrations must be finite and positive. Invalid
+concentrations raise `DomainError` before any coordinates are read or output
+is written, including for a one-component simplex or an empty factor.
 
 `lkj_cholesky!` preserves BRM's proportional-density convention: it includes
 standard-normal log-scale priors and correlation Jacobians, but omits the LKJ
@@ -45,7 +48,9 @@ the centred logistic stick, and a function such as `a -> a^2 / (a^2 + 1)`
 centres each stick by its concentration.
 
 `reparam(target, source, x, g, loc, log_scale)` also returns the coordinate
-gradient `g / exp(logjac)` for fixed location and scale. Sampler adaptation,
+gradient `g / exp(logjac)` for fixed location and scale. Integer arithmetic
+widens before subtraction. In particular, 128-bit integer operands can
+promote results to `BigFloat` through `BigInt`. Sampler adaptation,
 model grouping, and distribution selection belong to the consumers.
 
 The package also exports read-only parameter views via `advance!!`.

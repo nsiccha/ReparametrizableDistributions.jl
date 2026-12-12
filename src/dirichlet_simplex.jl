@@ -57,7 +57,9 @@ function dirichlet_log_simplex!(log_values::AbstractVector, x::AbstractVector;
     lp, pos = init
     log_rest = zero(lp)
     for k in 1:K-1
-        s, pos = advance!!(x, pos)
+        coordinate, pos = advance!!(x, pos)
+        # Negation wraps for unsigned integers and signed minima.
+        s = float(coordinate)
         a = _concentration(alpha, k)
         b = _tail_concentration(tails, alpha, k, K)
         A, log_A = _stick_scale(centering, a)

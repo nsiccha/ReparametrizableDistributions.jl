@@ -33,11 +33,24 @@ using Test, ReparametrizableDistributions, Enzyme, FiniteDifferences
     # Casting all operands to Float64 before subtraction would lose this residual.
     @test reparam(PartiallyCentered(0), PartiallyCentered(1),
                   2^53 + 1, 2^53, 0) == (0, 1.0)
+    for (T, n) in ((Float32, 2^24), (Float64, 2^53)), i in (-1, 1)
+        p, q = PartiallyCentered(zero(T)), PartiallyCentered(one(T))
+        @test reparam(p, q, n + i, n, zero(T))[2] == i
+        @test reparam(p, q, n + i, n, log(T(2)))[2] ≈ i / 2
+    end
+    wide = typemax(UInt128)
+    _, residual = reparam(PartiallyCentered(0.), PartiallyCentered(1.), wide, wide - 1, 0.)
+    @test residual isa BigFloat
+    @test residual == 1
 end
 
 function partial_centering_allocations(target, source, x, loc, log_scale)
     reparam(target, source, x, loc, log_scale)
-    @allocated reparam(target, source, x, loc, log_scale)
+    reparam(target, source, x, x, loc, log_scale)
+    @allocated begin
+        reparam(target, source, x, loc, log_scale)
+        reparam(target, source, x, x, loc, log_scale)
+    end
 end
 
 @testset "partial centering floating precision and allocation" begin
@@ -58,6 +71,82 @@ end
         logjac, y = reparam(PartiallyCentered(b), PartiallyCentered(a), x, loc, log_scale)
         @test logjac ≈ (b - a) * log_scale
         @test y ≈ b * loc + exp(b * log_scale) * z
+    end
+end
+
+function reference_reparam(t, s, x, g, loc, log_scale)
+    setprecision(BigFloat, 256) do
+        a, b, u, v, m, l = BigFloat.((t, s, x, g, loc, log_scale))
+        j = (a - b) * l
+        (j, a * m + (u - b * m) * exp(j), v / exp(j))
+    end
+end
+
+@testset "partial centering across scales" begin
+    for T in (Float32, Float64)
+        tiny, large, up, down = T === Float32 ?
+            (1f-35, 1f35, 90f0, 105f0) : (1e-300, 1e300, 710., 746.)
+        z, u = zero(T), one(T)
+        for (t, s, x, g, loc, l) in (
+                (u, u, u, T(3), T(1e16), log(T(1e16))),
+                (u, prevfloat(u), u, T(3), T === Float32 ? T(1e7) : T(1e16), u),
+                (u, z, tiny, large, u, up),
+                (z, u, large, tiny, z, down),
+                (z, u, large, tiny, z, down - T(6)),
+                (u, z, -tiny, -large, z, up),
+                (z, u, -large, -tiny, z, down),
+                (u, z, z, large, u, up),
+                (z, u, u, z, u, down))
+            p, q = PartiallyCentered(t), PartiallyCentered(s)
+            expected = T.(reference_reparam(t, s, x, g, loc, l))
+            actual = @inferred reparam(p, q, x, g, loc, l)
+            @test actual isa Tuple{T,T,T}
+            @test all(isfinite, actual)
+            @test all(isapprox.(actual, expected; rtol=8eps(T)))
+            j, y, gy = actual
+            @test reparam(p, q, x, loc, l) == (j, y)
+            back = reparam(q, p, y, gy, loc, l)
+            @test all(isapprox.(back, (-j, x, g); rtol=16eps(T)))
+        end
+        # The subtraction alone overflows, yet the contracted residual fits.
+        p, q = PartiallyCentered(z), PartiallyCentered(u)
+        _, y = reparam(p, q, -floatmax(T), floatmax(T), T(2))
+        @test y ≈ -floatmax(T) * (2exp(T(-2)))
+        @test reparam(q, p, z, z, u, T(4000)) == (T(4000), u, z)
+    end
+    # Float32 log scale, Float64 operands and results.
+    mixed = reparam(PartiallyCentered(1f0), PartiallyCentered(0f0), 1e-300, 1e300, 0., 600f0)
+    @test mixed[2] ≈ 1e-300 * exp(600.)
+    @test mixed[3] ≈ 1e300 * exp(-600.)
+end
+
+function extreme_log_ratio(v)
+    _, y, gy = reparam(PartiallyCentered(1.), PartiallyCentered(0.),
+                       1e-300, 1e300, 0., v[1])
+    log(y) - log(gy)
+end
+
+@testset "derivative through extreme scaling" begin
+    # log(y / gy) = log(x / g) + 2logjac, even when exp(logjac) overflows.
+    dv = zeros(1)
+    Enzyme.autodiff(Reverse, Const(extreme_log_ratio), Active, Duplicated([710.], dv))
+    @test dv[1] ≈ 2
+end
+
+function frame_coordinate(v)
+    reparam(PartiallyCentered(v[1]), PartiallyCentered(v[2]), v[3], 8., 2.)[2]
+end
+
+function frame_gradient(v)
+    reparam(PartiallyCentered(v[1]), PartiallyCentered(v[2]), v[3], -3., 8., 2.)[3]
+end
+
+@testset "independent centering derivatives at equality" begin
+    for (f, expected) in ((frame_coordinate, [14., -14., 1.]), (frame_gradient, [6., -6., 0.]))
+        v = [0.25, 0.25, 5.]
+        dv = zero(v)
+        Enzyme.autodiff(Reverse, Const(f), Active, Duplicated(v, dv))
+        @test dv ≈ expected
     end
 end
 

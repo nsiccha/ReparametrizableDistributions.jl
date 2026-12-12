@@ -17,13 +17,13 @@ the LKJ normalizing constant and the constant Jacobian of the `sqrt(n-j)`
 rescaling. This is a proportional density for **fixed** `n` and `eta`, not
 a normalized density for comparing or inferring `eta`.
 
-`eta` must be positive. An empty factor consumes nothing. The remaining
+`eta` must be positive and finite. An empty factor consumes nothing. The remaining
 squared row norm is accumulated in log space, preserving finite densities
 and derivatives at zero correlations and at saturated `tanh` values.
 """
 function lkj_cholesky!(L::AbstractMatrix, x::AbstractVector; eta=1.0, init=(0.0, 0))
     n = checksquare(L)
-    eta > 0 || throw(DomainError(eta, "LKJ concentration must be positive"))
+    0 < eta < Inf || throw(DomainError(eta, "LKJ concentration must be positive and finite"))
     Base.require_one_based_indexing(L, x)
     lp, pos = init
     for i in 1:n

@@ -1,6 +1,58 @@
 using Test, Enzyme, FiniteDifferences
 using ReparametrizableDistributions
 
+@testset "integer stick coordinates" begin
+    for T in (UInt8, UInt16, UInt32, UInt64, UInt128, Int8, Int16, Int32, Int64, Int128),
+        c in (0, 1)
+        s = T <: Unsigned ? one(T) : typemin(T)
+        input = T[9, 8, s, 7]
+        saved = copy(input)
+        storage = fill(17., 5)
+        lw = view(storage, 2:2:4)
+        lp, pos = dirichlet_log_simplex!(lw, view(input, 2:4);
+                                         alpha=1., centering=c, init=(3., 1))
+        # With a uniform prior both frames give the logistic weight, and the
+        # density is just its Jacobian. Compare in log space even at Int128.
+        z = float(s)
+        tail = log1p(exp(-abs(z)))
+        @test lw[1] ≈ min(z, 0.) - tail
+        @test lw[2] ≈ min(-z, 0.) - tail
+        @test lp ≈ 3 - abs(z) - 2tail
+        @test pos == 2
+        @test input == saved
+        @test storage[1:2:end] == fill(17., 3)
+
+        # Unequal concentrations exercise both scales and the beta normalizer.
+        ref = zeros(2)
+        a = [2., 3.]
+        lp_ref, _ = dirichlet_log_simplex!(ref, [z]; alpha=a, centering=c)
+        actual, _ = dirichlet_log_simplex!(lw, [s]; alpha=a, centering=c)
+        @test actual ≈ lp_ref
+        @test lw ≈ ref
+        @test a == [2., 3.]
+        if c == 1
+            @test actual ≈ log(12.) + 2lw[1] + 3lw[2]
+        end
+    end
+end
+
+function stick_concentration_objective(a, x, c)
+    lw = zeros(2)
+    lp, _ = dirichlet_log_simplex!(lw, x; alpha=a, centering=c)
+    lp + lw[1]
+end
+
+@testset "concentration gradients with integer coordinates" begin
+    for x in (UInt8[1], Int8[-128]), c in (0, 1)
+        a = [2., 3.]
+        da = zero(a)
+        Enzyme.autodiff(Reverse, Const(stick_concentration_objective), Active,
+                        Duplicated(a, da), Const(x), Const(c))
+        f(v) = stick_concentration_objective(v, float.(x), c)
+        @test da ≈ FiniteDifferences.grad(central_fdm(5, 1), f, a)[1] rtol=1e-7
+    end
+end
+
 @testset "Dirichlet concentration arithmetic and output precision" begin
     s = [0.2, -0.3]
     for a in (Int8[1, 100, 100], UInt8[1, 200, 200],
