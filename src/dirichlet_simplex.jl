@@ -49,9 +49,22 @@ consumes nothing. The same frame, with this default, is StanBlocks'
 """
 function dirichlet_log_simplex!(log_values::AbstractVector, x::AbstractVector;
                                 alpha, centering::C=0, init=(0.0, 0)) where {C}
+    Base.require_one_based_indexing(log_values, x)
+    _dirichlet_sticks!(log_values, x, alpha, centering, init)
+end
+
+# Preserve the Julia body for the optional ReactiveKernels source provider.
+# The emitter already implements Julia's one-based indexing for its arrays.
+macro _save_body(name, def)
+    esc(quote
+        const $name = $(QuoteNode(def.args[2]))
+        $def
+    end)
+end
+
+@_save_body _dirichlet_body function _dirichlet_sticks!(log_values, x, alpha, centering::C, init) where {C}
     K = length(log_values)
     K > 0 || throw(ArgumentError("a simplex needs at least one component"))
-    Base.require_one_based_indexing(log_values, x)
     _check_concentrations(alpha, K)
     tails = _tail_concentrations(log_values, alpha)
     lp, pos = init
