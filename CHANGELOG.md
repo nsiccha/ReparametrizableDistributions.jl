@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.3
+
+- Fix incorrect Dirichlet log weights and densities for unsigned stick
+  coordinates and signed integer minima.
+- Preserve small coordinates when centering frames coincide or nearly
+  coincide. Keep adjacent integer residuals at floating endpoints and scale
+  coordinates and gradients even when the exponential alone is out of range.
+- Reject infinite `alpha` in `simplex!` and infinite `eta` in `lkj_cholesky!`
+  with `DomainError` before reading coordinates or modifying output.
+
 ## 0.3.2
 
 - Add an optional ReactiveKernels extension for JAX emission of
