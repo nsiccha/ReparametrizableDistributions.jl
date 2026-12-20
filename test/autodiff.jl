@@ -16,6 +16,8 @@ function simplex_objective(x)
     lp + sum(abs2, y)
 end
 
+concentrated_simplex(x) = first(simplex!(zeros(2), x; alpha=1e12))
+
 # v = [s; log concentrations]: the concentration is a model parameter.
 function dirichlet_objective(v, centering)
     K = (length(v) + 1) ÷ 2
@@ -39,6 +41,12 @@ function centering_objective(v)
     y + ljac
 end
 
+function integer_centering_objective(v)
+    logjac, y = reparam(PartiallyCentered(UInt8(0)), PartiallyCentered(UInt8(1)),
+                        v[1], v[2], v[3])
+    logjac + y
+end
+
 @testset "Enzyme derivatives" begin
     for x in (zeros(6), [0.2, -0.1, 0.3, 0.4, -0.2, 0.7],
               [0., 0., 40., 0., -40., 40.])
@@ -55,6 +63,10 @@ end
         fd = FiniteDifferences.grad(FD, simplex_objective, x)[1]
         @test all(isfinite, ad)
         @test ad ≈ fd rtol=1e-7 atol=1e-8
+    end
+    # At K=2 the gradient is alpha * (1 - 2*logistic(x)).
+    for x in (0., 1e-9, -0.5, 2.)
+        @test only(reverse_gradient(concentrated_simplex, [x])) ≈ -1e12 * tanh(x / 2)
     end
     # Includes concentrations 1e-4..1e-3, where the first weights underflow,
     # and zeros, where the last stick's two log-sums tie (a == b, A == B).
@@ -85,6 +97,13 @@ end
     end
     # Reproduce WarmupHMC's regression: source.c == 0, x == 0.
     # There must be a nonzero gradient even though the scaled residual is zero.
-    v = [1., 0., 0., 0.7, log(1.8)]
-    @test reverse_gradient(centering_objective, v)[3] ≈ 1.8
+    for (f, v, coordinate, expected) in
+        ((centering_objective, [1., 0., 0., 0.7, log(1.8)], 3, 1.8),
+         (centering_objective, [0.7, 0.3, 0.39, 1.3, log(2.)], 3, 2.0^0.4),
+         (integer_centering_objective, [1., 1., log(2.)], 1, 0.5),
+         (integer_centering_objective, [2., 1., log(2.)], 1, 0.5))
+        ad = reverse_gradient(f, v)
+        @test ad ≈ FiniteDifferences.grad(FD, f, v)[1] rtol=1e-7 atol=1e-8
+        @test ad[coordinate] ≈ expected
+    end
 end

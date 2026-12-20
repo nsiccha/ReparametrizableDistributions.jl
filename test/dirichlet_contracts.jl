@@ -56,7 +56,7 @@ end
 @testset "Dirichlet concentration arithmetic and output precision" begin
     s = [0.2, -0.3]
     for a in (Int8[1, 100, 100], UInt8[1, 200, 200],
-              fill(typemax(Int), 3), typemax(Int))
+              fill(typemax(Int), 3), typemax(Int), Float16(40000), fill(Float16(40000), 3))
         reference = zeros(3)
         expected = dirichlet_log_simplex!(reference, s; alpha=Float64.(a))
         actual = zeros(3)
@@ -69,6 +69,14 @@ end
         @test actual ≈ reference
         @test a == saved
     end
+
+    # The log weights fit in Float16 even though the first suffix does not.
+    narrow = zeros(Float16, 3)
+    reference = zeros(3)
+    lp_ref, _ = dirichlet_log_simplex!(reference, s; alpha=40000.)
+    lp, _ = dirichlet_log_simplex!(narrow, s; alpha=fill(Float16(40000), 3))
+    @test lp ≈ lp_ref
+    @test narrow == Float16.(reference)
 
     # These log weights fit comfortably in Float32, even though the
     # concentration suffixes do not: output storage is not a scratch-type limit.
@@ -118,8 +126,12 @@ function dirichlet_contract_allocations(lw, s, a, centering::C) where {C}
     @allocated dirichlet_log_simplex!(lw, s; alpha=a, centering)
 end
 
-@testset "Dirichlet existing allocation contract" begin
-    for a in (0.3, [0.3, 0.7, 2.]), c in (0, 0.0, 1, 0.4, a -> a^2 / (a^2 + 1))
-        @test dirichlet_contract_allocations(zeros(3), [0.2, -0.3], a, c) == 0
+@testset "Dirichlet allocation contract" begin
+    for (s, concentrations) in (([0.2, -0.3], [0.3, 0.7, 2.]),
+                                ([-1., 0., 0.2, 1.5], [1e-3, 0.5, 2., 0.1, 3.]))
+        lw = zeros(length(concentrations))
+        for a in (0.3, concentrations), c in (0, 0.0, 1, 0.4, a -> a^2 / (a^2 + 1))
+            @test dirichlet_contract_allocations(lw, s, a, c) == 0
+        end
     end
 end

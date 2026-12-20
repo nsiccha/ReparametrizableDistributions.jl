@@ -154,6 +154,43 @@ end
     end
 end
 
+@testset "concentrations whose doubles overflow" begin
+    # K=2 gives a Beta density and its logistic Jacobian. At n=2 the
+    # LKJ prior and correlation Jacobian combine into one power of 1-rho².
+    for a in (typemax(Int), typemax(UInt), Float16(40000))
+        c = BigFloat(a)
+        p = inv(1 + exp(big"-2.0"))
+        expected = c * log(p * (1 - p)) - logbeta(c, c)
+        lp, pos = simplex!(zeros(2), [2.]; alpha=a)
+        @test pos == 1
+        @test lp ≈ expected rtol=1e-12
+
+        for z in (1e-9, -1., 1.)
+            lp, pos = lkj_cholesky!(zeros(2, 2), [0., 0., z]; eta=a)
+            @test pos == 3
+            @test lp ≈ 2logpdf(Normal(), 0.) + c * log1p(-tanh(BigFloat(z))^2) rtol=1e-12
+        end
+    end
+end
+
+@testset "simplex at high concentration" begin
+    # With only the first coordinate nonzero, weights are proportional
+    # to [exp(x), 1, …, 1]. Evaluate their log product independently.
+    for a in (1e12, typemax(Int), typemax(UInt)), K in (2, 4, 9)
+        c = BigFloat(a)
+        log_normalizer = loggamma(K * c) - K * loggamma(c)
+        for x in (0., 1e-9, -1f-6, -1000., 1000.)
+            xb = BigFloat(x)
+            expected = log_normalizer + c * (xb - K * log(exp(xb) + (K - 1)))
+            coords = zeros(typeof(x), K - 1)
+            coords[1] = x
+            lp, pos = simplex!(zeros(K), coords; alpha=a, init=(3., 0))
+            @test pos == K - 1
+            @test lp ≈ 3 + expected rtol=1e-12
+        end
+    end
+end
+
 @testset "invalid concentrations fail before reading or writing" begin
     init = (2., 1)
     for bad in (Inf, -Inf, NaN, 0., -1.), n in (0, 2)
@@ -199,10 +236,11 @@ end
 function reference_dirichlet_lp(s, a, centering)
     setprecision(BigFloat, 512) do
         ab, K, h = big.(a), length(a), big(10)^-40
+        suffix = reverse(cumsum(reverse(ab)))
         lw = zeros(BigFloat, K)
         log_jac = rest = big(0)
         for k in 1:K-1
-            sk, b = big(s[k]), sum(ab[k+1:K])
+            sk, b = big(s[k]), suffix[k+1]
             log_v, log_1mv = reference_log_stick(sk, ab[k], b, centering)
             lw[k] = rest + log_v
             rest += log_1mv
@@ -311,14 +349,6 @@ end
         @test_throws DomainError dirichlet_log_simplex!(zeros(3), zeros(2); alpha=bad)
         @test_throws DomainError dirichlet_log_simplex!(zeros(3), zeros(2); alpha=[1., bad, 1.])
     end
-    # No allocation, a function-valued centring included (it must specialize).
-    function dirichlet_allocations(lw, s, a)
-        f() = dirichlet_log_simplex!(lw, s; alpha=a, centering=concentration_centering)
-        g() = dirichlet_log_simplex!(lw, s; alpha=0.3)
-        f(), g()
-        @allocated(f()) + @allocated(g())
-    end
-    @test dirichlet_allocations(zeros(5), randn(rng, 4), [1e-3, 0.5, 2., 0.1, 3.]) == 0
     for s in ([1000., -1000.], [-1000., 1000.], [40., 40.])
         lw = zeros(3)
         lp, _ = dirichlet_log_simplex!(lw, s; alpha=[1e-3, 0.5, 2.])

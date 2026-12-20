@@ -77,9 +77,9 @@ end
         b = _tail_concentration(tails, alpha, k, K)
         A, log_A = _stick_scale(centering, a)
         B, log_B = _stick_scale(centering, b)
-        log_sig, log_sig_neg = -log1pexp(-s), -log1pexp(s)  # log σ(s), log σ(-s)
+        log_sig, log_sig_neg = _log_stick(s)
         t = log_sig / A - log_sig_neg / B                   # logit V_k
-        log_v, log_1mv = -log1pexp(-t), -log1pexp(t)        # log V_k, log(1 - V_k)
+        log_v, log_1mv = _log_stick(t)                      # log V_k, log(1 - V_k)
         log_values[k] = log_rest + log_v
         log_rest += log_1mv
         # Beta(V_k | a, b) |dV_k/ds_k|, with dV/ds = V (1 - V) dt/ds and
@@ -93,15 +93,14 @@ end
     lp, pos
 end
 
-_check_concentrations(alpha::Real, K) =
-    0 < alpha < Inf || throw(DomainError(alpha, "Dirichlet concentration must be positive and finite"))
+_check_concentrations(alpha::Real, K) = _check_dirichlet_concentration(alpha)
 
 function _check_concentrations(alpha::AbstractVector, K)
     length(alpha) == K || throw(DimensionMismatch(
         "a $K-component simplex needs $K concentrations, got $(length(alpha))"))
     Base.require_one_based_indexing(alpha)
     for a in alpha
-        0 < a < Inf || throw(DomainError(alpha, "Dirichlet concentrations must be positive and finite"))
+        _valid_concentration(a) || throw(DomainError(alpha, "Dirichlet concentrations must be positive and finite"))
     end
     nothing
 end
@@ -116,22 +115,33 @@ _tail_concentrations(log_values, alpha::Real) = nothing
 function _tail_concentrations(log_values, alpha::AbstractVector)
     T = float(promote_type(eltype(log_values), eltype(alpha)))
     tails = T === eltype(log_values) ? log_values : similar(log_values, T, length(log_values) - 1)
-    tail = zero(T)
-    for k in length(log_values):-1:2
+    _sum_tails!(tails, alpha)
+    # All concentrations are positive. If the largest suffix overflows
+    # narrow storage, recompute in working precision before using any tail.
+    W = promote_type(Float64, T)
+    if W !== T && length(alpha) > 1 && !isfinite(tails[1])
+        return _sum_tails!(similar(log_values, W, length(alpha) - 1), alpha)
+    end
+    tails
+end
+function _sum_tails!(tails, alpha)
+    tail = zero(eltype(tails))
+    for k in length(alpha):-1:2
         tail += alpha[k]
         tails[k-1] = tail
     end
     tails
 end
-_tail_concentration(tails, alpha::Real, k, K) = (K - k) * float(alpha)
-_tail_concentration(tails, alpha::AbstractVector, k, K) = tails[k]
+_tail_concentration(tails, alpha::Real, k, K) = (K - k) * _working_concentration(alpha)
+_tail_concentration(tails, alpha::AbstractVector, k, K) = _working_concentration(tails[k])
 
 # Stick scale concentration^(1-c) and its logarithm. The integer default
 # returns the concentration exactly. A floating-point centering must keep its
 # derivative at zero, including when a concentration-dependent function returns 0.
 @inline function _stick_scale(c::Real, concentration)
-    c isa Integer && iszero(c) && return (float(concentration), log(concentration))
-    log_scale = (1 - c) * log(concentration)
+    a = _working_concentration(concentration)
+    c isa Integer && iszero(c) && return (a, log(a))
+    log_scale = (1 - c) * log(a)
     exp(log_scale), log_scale
 end
 @inline _stick_scale(c, concentration) = _stick_scale(c(concentration), concentration)
