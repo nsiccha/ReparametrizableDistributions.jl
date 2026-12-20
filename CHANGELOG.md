@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.5
+
+- Avoid concentration overflow in `simplex!`, `dirichlet_log_simplex!` and
+  `lkj_cholesky!` for integer and narrow floating-point inputs. Preserve
+  accuracy near uniform weights in `simplex!` and near zero correlations
+  in `lkj_cholesky!` at high concentration.
+
 ## 0.3.4
 
 - Support ReactiveKernels 0.2 in the optional JAX extension while retaining

@@ -23,7 +23,7 @@ and derivatives at zero correlations and at saturated `tanh` values.
 """
 function lkj_cholesky!(L::AbstractMatrix, x::AbstractVector; eta=1.0, init=(0.0, 0))
     n = checksquare(L)
-    0 < eta < Inf || throw(DomainError(eta, "LKJ concentration must be positive and finite"))
+    _valid_concentration(eta) || throw(DomainError(eta, "LKJ concentration must be positive and finite"))
     Base.require_one_based_indexing(L, x)
     lp, pos = init
     for i in 1:n
@@ -33,15 +33,18 @@ function lkj_cholesky!(L::AbstractMatrix, x::AbstractVector; eta=1.0, init=(0.0,
         for j in 1:i-1
             xi, pos = advance!!(x, pos)
             z = xi / sqrt(n - j)
-            L[i, j] = exp(log_scale + log_remaining / 2) * tanh(z)
-            # log(1 - tanh(z)^2), without subtracting nearly equal numbers.
-            # log1pexp's derivative is regular at zero, unlike log(abs(tanh(z))).
-            log_sech2 = 2 * (log(2) - z - log1pexp(-2 * z))
+            rho = tanh(z)
+            L[i, j] = exp(log_scale + log_remaining / 2) * rho
+            # Keep small correlations even if 1-rho² rounds to one. Once
+            # rho² exceeds half, use 1+|rho| = exp(|z|)/cosh(z), which
+            # remains useful even when tanh has saturated.
+            log_sech2 = rho^2 <= 0.5 ? log1p(-rho^2) : 2 * (log1p(abs(rho)) - abs(z))
             lp += log_remaining / 2 + log_sech2
             log_remaining += log_sech2
         end
         L[i, i] = exp(log_scale + log_remaining / 2)
-        lp += (n - i + 2 * eta - 2) * log_remaining / 2
+        # Form the half exponent directly so doubling eta cannot overflow.
+        lp += (eta + (n - i - 2) / 2) * log_remaining
     end
     lp, pos
 end

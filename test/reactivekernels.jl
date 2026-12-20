@@ -14,6 +14,12 @@ end
     return result
 end
 
+# The first call must work in the same function that prepared the kernel.
+function first_sticks(s, alpha)
+    kernel = prepare(stick_kernel)
+    kernel(s, alpha)
+end
+
 function component(v, i)
     lp, _, lw = sticks(view(v, 1:length(v)-1), v[end])
     i == 0 ? lp : lw[i]
@@ -46,6 +52,7 @@ function check_jax(source, python)
         readlines(`$python $(joinpath(dir, "check.py")) $inputs`)
     end
     @test length(lines) == length(cases)
+    covered_underflow = false
     for (line, v) in zip(lines, cases)
         K = length(v)
         lp, pos, lw = sticks(v[1:end-1], v[end])
@@ -54,9 +61,9 @@ function check_jax(source, python)
         @test result[1] == pos == K - 1
         @test result[2] ≈ lp rtol=1e-10 atol=1e-10
         @test all(isapprox.(result[3:K+2], lw; rtol=1e-10, atol=1e-10))
-        if v[end] == 0.001
-            @test exp(result[3]) == 0
-        end
+        underflow = iszero.(exp.(lw))
+        @test iszero.(exp.(result[3:K+2])) == underflow
+        covered_underflow |= any(underflow)
         gradients = reshape(result[K+3:end], K, K+1)
         for i in 0:K
             dv = zero(v)
@@ -64,10 +71,13 @@ function check_jax(source, python)
             @test all(isapprox.(gradients[:, i+1], dv; rtol=1e-8, atol=1e-9))
         end
     end
+    @test covered_underflow
 end
 
 @testset "ReactiveKernels Dirichlet log simplex" begin
     @test Base.get_extension(ReparametrizableDistributions, :ReactiveKernelsExt) !== nothing
+    s = collect(range(-1.3, 1.3; length=7))
+    @test first_sticks(s, 0.23) == sticks(s, 0.23)
     source = jax_source(stick_kernel; have=(:s, :alpha), want=:result)
     python = get(ENV, "RK_JAX_PYTHON", "")
     if isempty(python)
