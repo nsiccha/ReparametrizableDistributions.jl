@@ -27,8 +27,20 @@ function reference_cholesky(x, n, eta)
     L, lp
 end
 
-# The former BRM algorithm is retained only as an extraction parity oracle.
-include("legacy_parity.jl")
+# Likewise for the centred sticks: stick i takes logistic(x[i] - log(K - i))
+# of what the earlier ones left.
+function reference_simplex(x)
+    K = length(x) + 1
+    y = zeros(K)
+    remaining = 1.0
+    for i in 1:K-1
+        v = logistic(x[i] - log(K - i))
+        y[i] = remaining * v
+        remaining *= 1 - v
+    end
+    y[K] = remaining
+    y
+end
 
 @testset "parameter views" begin
     x = [1., 2., 3., 4.]
@@ -64,9 +76,6 @@ end
             end
         end
         @test x == saved
-        legacy_L = zeros(n, n)
-        @test lp_ref ≈ legacy_cholesky!(legacy_L, x; eta)
-        @test expected ≈ legacy_L
     end
     @test lkj_cholesky!(zeros(0, 0), Float64[]; init=(2., 3)) == (2., 3)
     L = zeros(3, 3)
@@ -126,9 +135,7 @@ end
         @test sum(y) ≈ 1
         @test storage[[1, end]] == zeros(2)
         @test x == saved
-        ref = zeros(K)
-        @test lp ≈ 5 + legacy_simplex!(ref, x; alpha)
-        @test y ≈ ref
+        @test y ≈ reference_simplex(x)
         # The determinant of the first K-1 constrained coordinates is prod(y).
         f(x) = (v = zeros(K); simplex!(v, x; alpha); v[1:K-1])
         jac = FiniteDifferences.jacobian(FD, f, x)[1]
@@ -354,6 +361,27 @@ end
         lp, _ = dirichlet_log_simplex!(lw, s; alpha=[1e-3, 0.5, 2.])
         @test isfinite(lp)
         @test all(isfinite, lw)
+    end
+end
+
+function start_allocations(f::F, out, x, init) where {F}
+    f(out, x; init)
+    @allocated f(out, x; init)
+end
+default_dirichlet!(lw, x; init) = dirichlet_log_simplex!(lw, x; alpha=0.7, init)
+
+# A start such as (0, 0) must not change type inside the loop, which allocates,
+# nor come back unchanged from a transform that consumes nothing.
+@testset "density start types" begin
+    for n in 0:2, (f, out, x) in ((simplex!, zeros(n + 1), fill(0.3, n)),
+                                  (default_dirichlet!, zeros(n + 1), fill(0.3, n)),
+                                  (lkj_cholesky!, zeros(n, n), fill(0.3, n * (n + 1) ÷ 2)))
+        expected = f(out, x; init=(2.0, 0))
+        for start in (2, 2f0, 2.0)
+            result = @inferred f(out, x; init=(start, 0))
+            @test result === expected
+            @test start_allocations(f, out, x, (start, 0)) == 0
+        end
     end
 end
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.6
+
+- Return the density in at least Float64 from `lkj_cholesky!` and
+  `dirichlet_log_simplex!` for every `init`, as `simplex!` already does.
+  A start such as `(0, 0)` or `(0f0, 0)` made both allocate and return a
+  type that depended on the number of components.
+- Restore C++ emission of `dirichlet_log_simplex!` through ReactiveKernels,
+  which 0.3.5 broke.
+- Support a vector of concentrations in JAX and C++ emission. Only a scalar
+  was accepted before.
+
 ## 0.3.5
 
 - Avoid concentration overflow in `simplex!`, `dirichlet_log_simplex!` and

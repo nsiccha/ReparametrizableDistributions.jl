@@ -38,7 +38,7 @@ function simplex!(values::AbstractVector, x::AbstractVector; alpha=1.0, init=(0.
     Base.require_one_based_indexing(values, x)
     # Match the precision of the log(K - i) shift before multiplying by K.
     # Integer products can wrap and narrow floats can overflow first.
-    a = _working_concentration(alpha)
+    a = _working_precision(alpha)
     # Once multiplying by a can cost half the significand, measure the
     # density relative to its peak. Ordinary concentrations need no extra logs.
     if a isa Float64 && a >= inv(sqrt(eps(Float64)))
@@ -50,7 +50,7 @@ end
 # Inline the constant choice above so it stays outside the stick loop.
 @inline function _simplex_sticks!(values, x, a, init, relative)
     K = length(values)
-    lp, pos = init
+    lp, pos = _start(init)
     log_remaining = zero(lp)
     for i in 1:K-1
         xi, pos = advance!!(x, pos)

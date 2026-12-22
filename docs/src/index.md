@@ -36,7 +36,24 @@ lp, pos = simplex!(weights, [0.3, -0.2]; alpha=1.0)
 At step `i`, the logit is shifted by `log(K-i)` so zero inputs give uniform
 weights. Both portions of the remaining stick are evaluated in log space.
 The returned value includes the symmetric Dirichlet normalizer and Jacobian.
-Both mutating kernels thread `(lp, pos)` through the optional `init` keyword.
+
+When the concentration is itself a parameter, use `dirichlet_log_simplex!`. It
+takes a scalar or one concentration per component and writes the logarithms of
+the weights:
+
+```julia
+log_weights = zeros(3)
+lp, pos = dirichlet_log_simplex!(log_weights, [0.3, -0.2]; alpha=[0.01, 0.5, 2.0])
+```
+
+The default sticks are non-centred in the concentration, so a small sampled
+concentration forms no funnel with its weights, and the normalized density stays
+finite where a weight underflows. `centering=1` gives the centred logistic stick.
+Loading ReactiveKernels alongside this package also lets its JAX and C++ emitters
+translate the transform.
+
+All concentrations must be positive and finite. The three mutating transforms
+thread `(lp, pos)` through the optional `init` keyword.
 
 ## Partial centering
 

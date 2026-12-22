@@ -25,7 +25,7 @@ function lkj_cholesky!(L::AbstractMatrix, x::AbstractVector; eta=1.0, init=(0.0,
     n = checksquare(L)
     _valid_concentration(eta) || throw(DomainError(eta, "LKJ concentration must be positive and finite"))
     Base.require_one_based_indexing(L, x)
-    lp, pos = init
+    lp, pos = _start(init)
     for i in 1:n
         log_scale, pos = advance!!(x, pos)
         lp += logpdf(Normal(), log_scale)

@@ -47,9 +47,10 @@ included, stays finite where `exp.(log_weights)` underflows. `centering=1` gives
 the centred logistic stick, and a function such as `a -> a^2 / (a^2 + 1)`
 centres each stick by its concentration.
 
-For JAX emission, load ReactiveKernels alongside ReparametrizableDistributions.
-The extension registers the Julia source automatically. This traceable helper
-returns the density, position and log weights for a scalar concentration.
+For JAX or C++ emission, load ReactiveKernels alongside
+ReparametrizableDistributions. The extension registers the Julia source
+automatically. This traceable helper returns the density, position and log
+weights for a scalar concentration or a vector of them.
 
 ```julia
 using ReparametrizableDistributions, ReactiveKernels
@@ -80,6 +81,8 @@ Consumers require `[compat] ReparametrizableDistributions = "0.3"`, or `"0.3.1"`
 for `dirichlet_log_simplex!`. JAX emission starts at version 0.3.2 with
 ReactiveKernels 0.1.672. To allow both ReactiveKernels 0.1 and 0.2, use
 `ReparametrizableDistributions = "0.3.4"` and `ReactiveKernels = "0.1.672, 0.2"`.
+Vector concentrations need 0.3.6 for either target. C++ emission does not work
+with version 0.3.5 of this package; it was checked with ReactiveKernels 0.2.225.
 Until registration, pin the approved commit on the repository's `dev` branch
 using a git source. A version in Project.toml alone does not register a release.
 
@@ -108,5 +111,6 @@ gradients. No sampler or web app is required.
 To exercise the optional extension, run `test/reactivekernels.jl` in a test
 environment that also contains ReactiveKernels. Set `RK_JAX_PYTHON` to a
 Python interpreter with JAX to compare the emitted values and derivatives
-with Julia and Enzyme. The main test runner includes these checks when
-ReactiveKernels is available.
+with Julia and Enzyme. With a C++17 compiler on the path, the emitted C++ is
+compiled and its values compared too. The main test runner includes these checks
+when ReactiveKernels is available.
