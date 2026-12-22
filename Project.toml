@@ -1,11 +1,9 @@
 name = "ReparametrizableDistributions"
 uuid = "7d03e222-df96-4b80-bcdc-d089be88b5f2"
 authors = ["Nikolas Siccha <nikolas.siccha@aalto.fi>"]
-version = "0.3.6"
+version = "0.4.0"
 
 [deps]
-Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
-LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 LogExpFunctions = "2ab3a3ac-af41-5b50-aa03-7779005ae688"
 SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 
@@ -16,7 +14,6 @@ ReactiveKernels = "78e9f072-d36b-4c73-b7a3-751b0eb26cf9"
 ReactiveKernelsExt = "ReactiveKernels"
 
 [compat]
-Distributions = "0.25"
 LogExpFunctions = "0.3, 1"
 ReactiveKernels = "0.1.672, 0.2"
 SpecialFunctions = "2"

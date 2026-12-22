@@ -1,47 +1,16 @@
 # Reparametrization primitives
 
 ReparametrizableDistributions provides the small numerical kernels used by
-BayesianRegressionModels and WarmupHMC. Version 0.3 replaces the old transform
-hierarchy and gallery with explicit functions on caller-owned buffers.
+BayesianRegressionModels and WarmupHMC: a log-space Dirichlet simplex on a
+caller-owned buffer, and scalar partial centering.
 
-## Covariance Cholesky factors
+## Dirichlet simplex
 
-```julia
-using ReparametrizableDistributions, LinearAlgebra
-L = LowerTriangular(zeros(2, 2))
-lp, pos = lkj_cholesky!(L, [0.2, -0.1, 0.4]; eta=1.0)
-```
-
-For row `i`, the first coordinate is a log scale with a standard normal prior.
-The remaining coordinates become partial correlations `tanh(xij / sqrt(n-j))`.
-Each off-diagonal entry is the partial correlation times the row scale and
-remaining row norm; the diagonal completes that norm. The remaining squared
-norm is accumulated in log space, avoiding subtraction near unit correlation.
-
-The result includes the log-scale priors and correlation Jacobian. The LKJ
-normalizer and constant correlation-rescaling Jacobian are omitted, preserving
-BRM's convention for fixed `eta` and dimension. This API is not a normalized
-density for inferring `eta`.
-
-Only the lower triangle of `L` is written. Matrix views are supported. Inputs
-must not alias output storage; input vectors are never changed.
-
-## Simplexes
+`dirichlet_log_simplex!` takes a scalar or one concentration per component, which
+may itself be a parameter, and writes the logarithms of the weights:
 
 ```julia
-weights = zeros(3)
-lp, pos = simplex!(weights, [0.3, -0.2]; alpha=1.0)
-```
-
-At step `i`, the logit is shifted by `log(K-i)` so zero inputs give uniform
-weights. Both portions of the remaining stick are evaluated in log space.
-The returned value includes the symmetric Dirichlet normalizer and Jacobian.
-
-When the concentration is itself a parameter, use `dirichlet_log_simplex!`. It
-takes a scalar or one concentration per component and writes the logarithms of
-the weights:
-
-```julia
+using ReparametrizableDistributions
 log_weights = zeros(3)
 lp, pos = dirichlet_log_simplex!(log_weights, [0.3, -0.2]; alpha=[0.01, 0.5, 2.0])
 ```
@@ -52,8 +21,9 @@ finite where a weight underflows. `centering=1` gives the centred logistic stick
 Loading ReactiveKernels alongside this package also lets its JAX and C++ emitters
 translate the transform.
 
-All concentrations must be positive and finite. The three mutating transforms
-thread `(lp, pos)` through the optional `init` keyword.
+All concentrations must be positive and finite. The optional `init` keyword
+threads `(lp, pos)` through several transforms of one parameter vector. The
+output must not alias the input, which is never changed.
 
 ## Partial centering
 
@@ -74,7 +44,6 @@ the consumer.
 
 ## Migration
 
-Use `lkj_cholesky!` in place of `LKJCholeskyTransform` plus `fused_logdensity`.
-Use `PartiallyCentered` and `reparam` for the scalar affine map, and
-Distributions.jl for normal log densities. The unused transform wrappers,
-`constrain`, `nparams`, and web gallery were removed in 0.3.0.
+Version 0.4 removes `lkj_cholesky!`, `simplex!` and `advance!!`. The
+[README](https://github.com/nsiccha/ReparametrizableDistributions.jl#migrating-from-03)
+shows how `dirichlet_log_simplex!` replaces `simplex!`.

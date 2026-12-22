@@ -1,227 +1,22 @@
-using Test, Random, LinearAlgebra, Distributions, LogExpFunctions, SpecialFunctions
+using Test, Random, LinearAlgebra, Distributions, LogExpFunctions
 using FiniteDifferences, Enzyme, TOML
 using ReparametrizableDistributions
 
 const FD = central_fdm(5, 1)
 
-# Independent probability-space construction, for moderate coordinates only.
-function reference_cholesky(x, n, eta)
-    L = zeros(n, n)
-    lp = 0.0
-    pos = 0
-    for i in 1:n
-        pos += 1
-        scale = exp(x[pos])
-        lp += logpdf(Normal(), x[pos])
-        remaining = 1.0
-        for j in 1:i-1
-            pos += 1
-            rho = tanh(x[pos] / sqrt(n - j))
-            L[i, j] = scale * sqrt(remaining) * rho
-            lp += log(remaining) / 2 + log1p(-rho^2)
-            remaining *= 1 - rho^2
-        end
-        L[i, i] = scale * sqrt(remaining)
-        lp += (n - i + 2eta - 2) * log(remaining) / 2
-    end
-    L, lp
-end
-
-# Likewise for the centred sticks: stick i takes logistic(x[i] - log(K - i))
-# of what the earlier ones left.
+# Independent probability-space construction of the centred sticks, for moderate
+# coordinates only: stick i takes logistic(x[i]) of what the earlier ones left.
 function reference_simplex(x)
     K = length(x) + 1
     y = zeros(K)
     remaining = 1.0
     for i in 1:K-1
-        v = logistic(x[i] - log(K - i))
+        v = logistic(x[i])
         y[i] = remaining * v
         remaining *= 1 - v
     end
     y[K] = remaining
     y
-end
-
-@testset "parameter views" begin
-    x = [1., 2., 3., 4.]
-    saved = copy(x)
-    @test advance!!(x, 1) == (2., 2)
-    v, pos = advance!!(x, 1, 2)
-    @test v == [2., 3.]
-    @test parent(v) === x
-    @test pos == 3
-    @test advance!!(x, 4, 0) == (Float64[], 4)
-    @test x == saved
-
-end
-
-@testset "LKJ Cholesky, storage and threading" begin
-    rng = MersenneTwister(42)
-    for n in 1:6, eta in (0.4, 1.0, 2.3)
-        x = 0.5randn(rng, n * (n + 1) ÷ 2)
-        saved = copy(x)
-        expected, lp_ref = reference_cholesky(x, n, eta)
-        for L in (fill(17., n, n), LowerTriangular(zeros(n, n)),
-                  view(fill(17., n, n, 3), :, :, 2))
-            threaded = vcat([9., 8.], x, [7.])
-            threaded_before = copy(threaded)
-            lp, pos = lkj_cholesky!(L, threaded; eta, init=(3., 2))
-            @test threaded == threaded_before
-            @test pos == length(x) + 2
-            @test lp ≈ lp_ref + 3
-            @test Matrix(LowerTriangular(L)) ≈ expected
-            @test isposdef(Symmetric(expected * expected'))
-            if !(L isa LowerTriangular)
-                @test all(L[i, j] == 17 for j in 2:n for i in 1:j-1)
-            end
-        end
-        @test x == saved
-    end
-    @test lkj_cholesky!(zeros(0, 0), Float64[]; init=(2., 3)) == (2., 3)
-    L = zeros(3, 3)
-    lp, pos = lkj_cholesky!(L, zeros(6))
-    @test L == Matrix{Float64}(I, 3, 3)
-    @test lp ≈ 3logpdf(Normal(), 0.)
-    @test pos == 6
-    @test_throws DimensionMismatch lkj_cholesky!(zeros(2, 3), zeros(6))
-    @test_throws DomainError lkj_cholesky!(L, zeros(6); eta=0)
-    for z in (-1000., -20., 20., 1000.)
-        lp, _ = lkj_cholesky!(L, [0., 0., z, 0., z, -z])
-        @test isfinite(lp)
-        @test all(isfinite, L)
-        @test all(norm(L[i, 1:i]) ≈ 1 for i in 1:3)
-    end
-end
-
-@testset "LKJ density and Jacobian independently" begin
-    # n=2 has one correlation rho=tanh(z). The LKJ density on rho is
-    # proportional to (1-rho^2)^(eta-1); its Jacobian adds one power.
-    eta = 1.7
-    for z in (-1.2, 0., 0.8)
-        L = zeros(2, 2)
-        lp, _ = lkj_cholesky!(L, [0.2, -0.3, z]; eta)
-        expected = logpdf(Normal(), 0.2) + logpdf(Normal(), -0.3) + eta * log1p(-tanh(z)^2)
-        @test lp ≈ expected
-    end
-    # n=3: differentiate the three free entries of the correlation factor.
-    # The LKJ Cholesky density depends on its diagonal, independently of
-    # our row recursion. Add only the rescaling constants omitted by RD.
-    x = [0.2, -0.3, 0.4]
-    function corr_entries(x)
-        local L = zeros(3, 3)
-        lkj_cholesky!(L, [0., 0., x[1], 0., x[2], x[3]]; eta)
-        [L[2, 1], L[3, 1], L[3, 2]]
-    end
-    L = zeros(3, 3)
-    lp, _ = lkj_cholesky!(L, [0., 0., x[1], 0., x[2], x[3]]; eta)
-    jac = FiniteDifferences.jacobian(FD, corr_entries, x)[1]
-    prior = sum((3-i+2eta-2) * log(L[i, i]) for i in 2:3)
-    @test lp ≈ 3logpdf(Normal(), 0.) + prior + logabsdet(jac)[1] + log(2) atol=1e-8
-end
-
-@testset "simplex density, Jacobian and threading" begin
-    rng = MersenneTwister(7)
-    for K in 2:7, alpha in (0.3, 1., 2.2)
-        x = randn(rng, K-1)
-        saved = copy(x)
-        storage = zeros(K + 2)
-        y = view(storage, 2:K+1)
-        threaded = vcat([8.], x, [9.])
-        threaded_before = copy(threaded)
-        lp, pos = simplex!(y, threaded; alpha, init=(5., 1))
-        @test threaded == threaded_before
-        @test pos == K
-        @test all(>(0), y)
-        @test sum(y) ≈ 1
-        @test storage[[1, end]] == zeros(2)
-        @test x == saved
-        @test y ≈ reference_simplex(x)
-        # The determinant of the first K-1 constrained coordinates is prod(y).
-        f(x) = (v = zeros(K); simplex!(v, x; alpha); v[1:K-1])
-        jac = FiniteDifferences.jacobian(FD, f, x)[1]
-        @test lp - 5 ≈ logpdf(Dirichlet(K, alpha), y) + logabsdet(jac)[1] atol=1e-8
-    end
-    for K in 1:7
-        y = zeros(K)
-        _, pos = simplex!(y, zeros(K-1))
-        @test y ≈ fill(1/K, K)
-        @test pos == K-1
-    end
-    y = zeros(1)
-    @test simplex!(y, Float64[]; alpha=2., init=(3., 4)) == (3., 4)
-    @test y == [1.]
-    @test_throws ArgumentError simplex!(Float64[], Float64[])
-    @test_throws DomainError simplex!(zeros(2), [0.]; alpha=0)
-    for x in ([1000., -1000.], [-1000., 1000.], [40., 40.])
-        y = zeros(3)
-        lp, _ = simplex!(y, x)
-        @test isfinite(lp)
-        @test all(isfinite, y)
-        @test sum(y) ≈ 1
-    end
-end
-
-@testset "concentrations whose doubles overflow" begin
-    # K=2 gives a Beta density and its logistic Jacobian. At n=2 the
-    # LKJ prior and correlation Jacobian combine into one power of 1-rho².
-    for a in (typemax(Int), typemax(UInt), Float16(40000))
-        c = BigFloat(a)
-        p = inv(1 + exp(big"-2.0"))
-        expected = c * log(p * (1 - p)) - logbeta(c, c)
-        lp, pos = simplex!(zeros(2), [2.]; alpha=a)
-        @test pos == 1
-        @test lp ≈ expected rtol=1e-12
-
-        for z in (1e-9, -1., 1.)
-            lp, pos = lkj_cholesky!(zeros(2, 2), [0., 0., z]; eta=a)
-            @test pos == 3
-            @test lp ≈ 2logpdf(Normal(), 0.) + c * log1p(-tanh(BigFloat(z))^2) rtol=1e-12
-        end
-    end
-end
-
-@testset "simplex at high concentration" begin
-    # With only the first coordinate nonzero, weights are proportional
-    # to [exp(x), 1, …, 1]. Evaluate their log product independently.
-    for a in (1e12, typemax(Int), typemax(UInt)), K in (2, 4, 9)
-        c = BigFloat(a)
-        log_normalizer = loggamma(K * c) - K * loggamma(c)
-        for x in (0., 1e-9, -1f-6, -1000., 1000.)
-            xb = BigFloat(x)
-            expected = log_normalizer + c * (xb - K * log(exp(xb) + (K - 1)))
-            coords = zeros(typeof(x), K - 1)
-            coords[1] = x
-            lp, pos = simplex!(zeros(K), coords; alpha=a, init=(3., 0))
-            @test pos == K - 1
-            @test lp ≈ 3 + expected rtol=1e-12
-        end
-    end
-end
-
-@testset "invalid concentrations fail before reading or writing" begin
-    init = (2., 1)
-    for bad in (Inf, -Inf, NaN, 0., -1.), n in (0, 2)
-        w = fill(17., max(1, n))
-        L = fill(17., n, n)
-        # With only the prefix present, reading a coordinate would raise
-        # BoundsError. Also check with enough input for the whole transform.
-        for x in ([8.], [8., 0., 0., 0.])
-            saved = copy(x)
-            @test_throws DomainError simplex!(w, x; alpha=bad, init)
-            @test_throws DomainError lkj_cholesky!(L, x; eta=bad, init)
-            @test x == saved
-            @test all(==(17.), w)
-            @test all(==(17.), L)
-        end
-    end
-    x = [8., 0., 0., 0.]
-    w, L = fill(17., 2), fill(17., 2, 2)
-    lp, pos = simplex!(w, x; alpha=2., init)
-    @test isfinite(lp) && pos == 2
-    @test w == [0.5, 0.5]
-    lp, pos = lkj_cholesky!(L, x; eta=2., init)
-    @test isfinite(lp) && pos == 4
-    @test L == [1. 17.; 0. 1.]
 end
 
 # Independent construction of the Dirichlet stick frame from its definition:
@@ -337,14 +132,12 @@ end
         @test pos_vec == K-1
         @test lw_vec ≈ lw
         @test a == a_before
-        # centering=1 is the centred logistic stick; simplex! shifts stick i
-        # by log(K-i) so that zero coordinates give the uniform simplex.
         lw_c = zeros(K)
-        lp_c, _ = dirichlet_log_simplex!(lw_c, x .- log.(K-1:-1:1); alpha, centering=1)
-        y = zeros(K)
-        lp_s, _ = simplex!(y, x; alpha)
-        @test lp_c ≈ lp_s
-        @test exp.(lw_c) ≈ y
+        dirichlet_log_simplex!(lw_c, x; alpha, centering=1)
+        @test exp.(lw_c) ≈ reference_simplex(x)
+        # Shifting stick i by log(K-i) puts the uniform simplex at zero.
+        dirichlet_log_simplex!(lw_c, -log.(K-1:-1:1); alpha, centering=1)
+        @test exp.(lw_c) ≈ fill(1/K, K)
     end
     @test dirichlet_log_simplex!(zeros(1), Float64[]; alpha=[2.], init=(3., 4)) == (3., 4)
     lw = fill(5., 1)
@@ -364,23 +157,36 @@ end
     end
 end
 
-function start_allocations(f::F, out, x, init) where {F}
-    f(out, x; init)
-    @allocated f(out, x; init)
+@testset "invalid concentrations fail before reading or writing" begin
+    init = (2., 1)
+    for bad in (Inf, -Inf, NaN, 0., -1.), K in (1, 3), alpha in (bad, [fill(1., K-1); bad])
+        lw = fill(17., K)
+        # With only the prefix present, reading a coordinate would raise
+        # BoundsError. Also check with enough input for the whole transform.
+        for x in ([8.], [8., 0., 0.])
+            saved = copy(x)
+            @test_throws DomainError dirichlet_log_simplex!(lw, x; alpha, init)
+            @test x == saved
+            @test all(==(17.), lw)
+        end
+    end
 end
-default_dirichlet!(lw, x; init) = dirichlet_log_simplex!(lw, x; alpha=0.7, init)
+
+function start_allocations(lw, x, alpha, init)
+    dirichlet_log_simplex!(lw, x; alpha, init)
+    @allocated dirichlet_log_simplex!(lw, x; alpha, init)
+end
 
 # A start such as (0, 0) must not change type inside the loop, which allocates,
 # nor come back unchanged from a transform that consumes nothing.
 @testset "density start types" begin
-    for n in 0:2, (f, out, x) in ((simplex!, zeros(n + 1), fill(0.3, n)),
-                                  (default_dirichlet!, zeros(n + 1), fill(0.3, n)),
-                                  (lkj_cholesky!, zeros(n, n), fill(0.3, n * (n + 1) ÷ 2)))
-        expected = f(out, x; init=(2.0, 0))
+    for K in 1:3, alpha in (0.7, fill(0.7, K))
+        lw, x = zeros(K), fill(0.3, K-1)
+        expected = dirichlet_log_simplex!(lw, x; alpha, init=(2.0, 0))
         for start in (2, 2f0, 2.0)
-            result = @inferred f(out, x; init=(start, 0))
+            result = @inferred dirichlet_log_simplex!(lw, x; alpha, init=(start, 0))
             @test result === expected
-            @test start_allocations(f, out, x, (start, 0)) == 0
+            @test start_allocations(lw, x, alpha, (start, 0)) == 0
         end
     end
 end
