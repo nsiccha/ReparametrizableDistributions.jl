@@ -23,8 +23,13 @@ _valid_concentration(a) = 0 < a < Inf
 _check_dirichlet_concentration(a) =
     _valid_concentration(a) || throw(DomainError(a, "Dirichlet concentration must be positive and finite"))
 
-# Products and logs need at least the working precision of the default density.
-_working_concentration(a) = convert(promote_type(Float64, typeof(a)), a)
+# Products, logs and the accumulated density need at least Float64 precision.
+_working_precision(a) = convert(promote_type(Float64, typeof(a)), a)
+
+# Every transform starts from `init` here, so that `init=(0, 0)` or a Float32
+# density neither changes the accumulator's type in the first step nor makes
+# the returned type depend on whether there was one.
+_start(init) = (_working_precision(init[1]), init[2])
 
 # log σ(x) and log σ(-x) differ by x. Compute the larger one directly,
 # then subtract to get the smaller. Select the same side at zero for

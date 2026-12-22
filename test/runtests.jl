@@ -364,6 +364,27 @@ end
     end
 end
 
+function start_allocations(f::F, out, x, init) where {F}
+    f(out, x; init)
+    @allocated f(out, x; init)
+end
+default_dirichlet!(lw, x; init) = dirichlet_log_simplex!(lw, x; alpha=0.7, init)
+
+# A start such as (0, 0) must not change type inside the loop, which allocates,
+# nor come back unchanged from a transform that consumes nothing.
+@testset "density start types" begin
+    for n in 0:2, (f, out, x) in ((simplex!, zeros(n + 1), fill(0.3, n)),
+                                  (default_dirichlet!, zeros(n + 1), fill(0.3, n)),
+                                  (lkj_cholesky!, zeros(n, n), fill(0.3, n * (n + 1) ÷ 2)))
+        expected = f(out, x; init=(2.0, 0))
+        for start in (2, 2f0, 2.0)
+            result = @inferred f(out, x; init=(start, 0))
+            @test result === expected
+            @test start_allocations(f, out, x, (start, 0)) == 0
+        end
+    end
+end
+
 @testset "partial centering and gradient transport" begin
     loc, log_scale, z = 1.3, log(2.7), -0.6
     for a in (0., 0.3, 1.), b in (0., 0.7, 1.)

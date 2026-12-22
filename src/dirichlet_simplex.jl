@@ -67,7 +67,7 @@ end
     K > 0 || throw(ArgumentError("a simplex needs at least one component"))
     _check_concentrations(alpha, K)
     tails = _tail_concentrations(log_values, alpha)
-    lp, pos = init
+    lp, pos = _start(init)
     log_rest = zero(lp)
     for k in 1:K-1
         coordinate, pos = advance!!(x, pos)
@@ -132,14 +132,14 @@ function _sum_tails!(tails, alpha)
     end
     tails
 end
-_tail_concentration(tails, alpha::Real, k, K) = (K - k) * _working_concentration(alpha)
-_tail_concentration(tails, alpha::AbstractVector, k, K) = _working_concentration(tails[k])
+_tail_concentration(tails, alpha::Real, k, K) = (K - k) * _working_precision(alpha)
+_tail_concentration(tails, alpha::AbstractVector, k, K) = _working_precision(tails[k])
 
 # Stick scale concentration^(1-c) and its logarithm. The integer default
 # returns the concentration exactly. A floating-point centering must keep its
 # derivative at zero, including when a concentration-dependent function returns 0.
 @inline function _stick_scale(c::Real, concentration)
-    a = _working_concentration(concentration)
+    a = _working_precision(concentration)
     c isa Integer && iszero(c) && return (a, log(a))
     log_scale = (1 - c) * log(a)
     exp(log_scale), log_scale
