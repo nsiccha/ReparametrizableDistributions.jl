@@ -27,8 +27,20 @@ function reference_cholesky(x, n, eta)
     L, lp
 end
 
-# The former BRM algorithm is retained only as an extraction parity oracle.
-include("legacy_parity.jl")
+# Likewise for the centred sticks: stick i takes logistic(x[i] - log(K - i))
+# of what the earlier ones left.
+function reference_simplex(x)
+    K = length(x) + 1
+    y = zeros(K)
+    remaining = 1.0
+    for i in 1:K-1
+        v = logistic(x[i] - log(K - i))
+        y[i] = remaining * v
+        remaining *= 1 - v
+    end
+    y[K] = remaining
+    y
+end
 
 @testset "parameter views" begin
     x = [1., 2., 3., 4.]
@@ -64,9 +76,6 @@ end
             end
         end
         @test x == saved
-        legacy_L = zeros(n, n)
-        @test lp_ref ≈ legacy_cholesky!(legacy_L, x; eta)
-        @test expected ≈ legacy_L
     end
     @test lkj_cholesky!(zeros(0, 0), Float64[]; init=(2., 3)) == (2., 3)
     L = zeros(3, 3)
@@ -126,9 +135,7 @@ end
         @test sum(y) ≈ 1
         @test storage[[1, end]] == zeros(2)
         @test x == saved
-        ref = zeros(K)
-        @test lp ≈ 5 + legacy_simplex!(ref, x; alpha)
-        @test y ≈ ref
+        @test y ≈ reference_simplex(x)
         # The determinant of the first K-1 constrained coordinates is prod(y).
         f(x) = (v = zeros(K); simplex!(v, x; alpha); v[1:K-1])
         jac = FiniteDifferences.jacobian(FD, f, x)[1]
