@@ -1,3 +1,21 @@
+_valid_concentration(a) = 0 < a < Inf
+_check_dirichlet_concentration(a) =
+    _valid_concentration(a) || throw(DomainError(a, "Dirichlet concentration must be positive and finite"))
+
+# Products, logs and the accumulated density need at least Float64 precision.
+_working_precision(a) = convert(promote_type(Float64, typeof(a)), a)
+# ReactiveKernels' C++ emitter does not translate promote_type.
+_working_precision(a::Float64) = a
+
+# log σ(x) and log σ(-x) differ by x. Compute the larger one directly,
+# then subtract to get the smaller. Select the same side at zero for
+# both results so their derivatives there are +1/2 and -1/2.
+@inline function _log_stick(x)
+    positive = x > 0
+    hi = -log1pexp(ifelse(positive, -x, x))
+    ifelse(positive, hi, hi + x), ifelse(positive, hi - x, hi)
+end
+
 # `centering::C` makes Julia specialize on a function-valued centring, which
 # it otherwise passes through to `_stick_scale` unspecialized.
 """
@@ -69,12 +87,14 @@ end
     K > 0 || throw(ArgumentError("a simplex needs at least one component"))
     _check_concentrations(alpha, K)
     tails = _tail_concentrations(log_values, alpha)
-    lp, pos = _start(init)
+    # Fix the density's type before the loop: `init=(0, 0)` or a Float32 density
+    # must neither change type in the first step nor come back unchanged at K = 1.
+    lp, pos = _working_precision(init[1]), init[2]
     log_rest = zero(lp)
     for k in 1:K-1
-        coordinate, pos = advance!!(x, pos)
+        pos += 1
         # Negation wraps for unsigned integers and signed minima.
-        s = float(coordinate)
+        s = float(x[pos])
         a = _concentration(alpha, k)
         b = _tail_concentration(tails, log_values, alpha, k, K)
         A, log_A = _stick_scale(centering, a)

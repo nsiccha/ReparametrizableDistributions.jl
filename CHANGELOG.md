@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- **Breaking:** remove `lkj_cholesky!`, `simplex!` and `advance!!`, which
+  BayesianRegressionModels and WarmupHMC no longer call. The README shows how
+  `dirichlet_log_simplex!` replaces `simplex!`. `dirichlet_log_simplex!`,
+  `PartiallyCentered` and `reparam` are unchanged.
+- Drop the Distributions and LinearAlgebra dependencies.
+
 ## 0.3.6
 
 - Return the density in at least Float64 from `lkj_cholesky!` and
