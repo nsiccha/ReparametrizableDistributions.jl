@@ -49,12 +49,14 @@ consumes nothing. The same frame, with this default, is StanBlocks'
 """
 function dirichlet_log_simplex!(log_values::AbstractVector, x::AbstractVector;
                                 alpha, centering::C=0, init=(0.0, 0)) where {C}
-    Base.require_one_based_indexing(log_values, x)
+    Base.require_one_based_indexing(log_values, x, alpha)
     _dirichlet_sticks!(log_values, x, alpha, centering, init)
 end
 
-# Preserve the Julia body for the optional ReactiveKernels source provider.
-# The emitter already implements Julia's one-based indexing for its arrays.
+# Preserve a Julia body for the optional ReactiveKernels source provider, which
+# needs one for every method that loops or passes on a buffer to be written. The
+# emitters already implement Julia's one-based indexing for their arrays, but
+# translate no stepped range.
 macro _save_body(name, def)
     esc(quote
         const $name = $(QuoteNode(def.args[2]))
@@ -74,7 +76,7 @@ end
         # Negation wraps for unsigned integers and signed minima.
         s = float(coordinate)
         a = _concentration(alpha, k)
-        b = _tail_concentration(tails, alpha, k, K)
+        b = _tail_concentration(tails, log_values, alpha, k, K)
         A, log_A = _stick_scale(centering, a)
         B, log_B = _stick_scale(centering, b)
         log_sig, log_sig_neg = _log_stick(s)
@@ -95,10 +97,9 @@ end
 
 _check_concentrations(alpha::Real, K) = _check_dirichlet_concentration(alpha)
 
-function _check_concentrations(alpha::AbstractVector, K)
+@_save_body _check_body function _check_concentrations(alpha::AbstractVector, K)
     length(alpha) == K || throw(DimensionMismatch(
         "a $K-component simplex needs $K concentrations, got $(length(alpha))"))
-    Base.require_one_based_indexing(alpha)
     for a in alpha
         _valid_concentration(a) || throw(DomainError(alpha, "Dirichlet concentrations must be positive and finite"))
     end
@@ -120,20 +121,32 @@ function _tail_concentrations(log_values, alpha::AbstractVector)
     # narrow storage, recompute in working precision before using any tail.
     W = promote_type(Float64, T)
     if W !== T && length(alpha) > 1 && !isfinite(tails[1])
-        return _sum_tails!(similar(log_values, W, length(alpha) - 1), alpha)
+        wide = similar(log_values, W, length(alpha) - 1)
+        _sum_tails!(wide, alpha)
+        return wide
     end
     tails
 end
-function _sum_tails!(tails, alpha)
+# Float64 storage already has the working precision and range, so the sums stay
+# in log_values. The C++ emitter lets no helper return an array it was given.
+@_save_body _tails_body function _tail_concentrations(log_values::AbstractVector{Float64},
+                                                      alpha::AbstractVector{Float64})
+    _sum_tails!(log_values, alpha)
+    nothing
+end
+@_save_body _sum_tails_body function _sum_tails!(tails, alpha)
+    K = length(alpha)
     tail = zero(eltype(tails))
-    for k in length(alpha):-1:2
-        tail += alpha[k]
-        tails[k-1] = tail
+    for i in 1:K-1
+        k = K - i
+        tail += alpha[k+1]
+        tails[k] = tail
     end
-    tails
+    nothing
 end
-_tail_concentration(tails, alpha::Real, k, K) = (K - k) * _working_precision(alpha)
-_tail_concentration(tails, alpha::AbstractVector, k, K) = _working_precision(tails[k])
+_tail_concentration(tails, log_values, alpha::Real, k, K) = (K - k) * _working_precision(alpha)
+_tail_concentration(tails, log_values, alpha::AbstractVector, k, K) = _working_precision(tails[k])
+_tail_concentration(::Nothing, log_values, alpha::AbstractVector, k, K) = log_values[k]
 
 # Stick scale concentration^(1-c) and its logarithm. The integer default
 # returns the concentration exactly. A floating-point centering must keep its

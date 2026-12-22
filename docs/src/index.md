@@ -49,8 +49,8 @@ lp, pos = dirichlet_log_simplex!(log_weights, [0.3, -0.2]; alpha=[0.01, 0.5, 2.0
 The default sticks are non-centred in the concentration, so a small sampled
 concentration forms no funnel with its weights, and the normalized density stays
 finite where a weight underflows. `centering=1` gives the centred logistic stick.
-Loading ReactiveKernels alongside this package also makes the transform available
-to its source emitters.
+Loading ReactiveKernels alongside this package also lets its JAX and C++ emitters
+translate the transform.
 
 All concentrations must be positive and finite. The three mutating transforms
 thread `(lp, pos)` through the optional `init` keyword.

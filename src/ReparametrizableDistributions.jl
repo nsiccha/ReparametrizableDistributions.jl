@@ -25,6 +25,8 @@ _check_dirichlet_concentration(a) =
 
 # Products, logs and the accumulated density need at least Float64 precision.
 _working_precision(a) = convert(promote_type(Float64, typeof(a)), a)
+# ReactiveKernels' C++ emitter does not translate promote_type.
+_working_precision(a::Float64) = a
 
 # Every transform starts from `init` here, so that `init=(0, 0)` or a Float32
 # density neither changes the accumulator's type in the first step nor makes
