@@ -8,7 +8,6 @@ length(ARGS) == 1 || error("Usage: julia test/setup_ci.jl ENZYME_CHECKOUT")
 
 const enzyme_rev = "0e8cd7b8a8715356187c1fe13138c8fce29083fd"
 const pct_rev = "e1198b45970f68eb507df5088696ce49684c7eff"
-const lmdb_rev = "029c338dab880bae326a35415a87c76984a2ed28"
 const enzyme = abspath(only(ARGS))
 if !ispath(enzyme)
     run(`git clone --filter=blob:none --no-checkout https://github.com/nsiccha/Enzyme.jl.git $enzyme`)
@@ -29,12 +28,11 @@ try
         PackageSpec(path=joinpath(enzyme, "lib", "EnzymeCore")),
         PackageSpec(path=enzyme),
     ])
-    # Published compatibility repairs keep current PCT on Julia 1.10 and
-    # current CompilerCaching together with CEnum 1. Select the registered
-    # transitives explicitly so a cached manifest cannot retain an old solve.
+    # PrecompileTools still needs its Julia 1.10 repair. Add LMDB by name
+    # to replace the old fork in cached manifests. LMDB 3.0.2 supports CEnum 1.
     Pkg.add([
         PackageSpec(url="https://github.com/nsiccha/PrecompileTools.jl.git", rev=pct_rev),
-        PackageSpec(url="https://github.com/nsiccha/LMDB.jl.git", rev=lmdb_rev),
+        PackageSpec(name="LMDB"),
         PackageSpec(name="CompilerCaching"),
         PackageSpec(name="CEnum"),
     ]; preserve=Pkg.PRESERVE_NONE)
@@ -50,12 +48,17 @@ Pkg.resolve()
 Pkg.instantiate(; allow_autoprecomp=false)
 
 manifest = TOML.parsefile(joinpath(@__DIR__, "Manifest.toml"))["deps"]
-for (name, rev) in ("PrecompileTools" => pct_rev, "LMDB" => lmdb_rev)
-    entry = only(manifest[name])
-    entry["repo-rev"] == rev || error("Unexpected $name source")
-    println("CI_SOURCE ", name, " ", entry["repo-url"], " ", rev)
+pct = only(manifest["PrecompileTools"])
+pct["repo-rev"] == pct_rev || error("Unexpected PrecompileTools source")
+println("CI_SOURCE PrecompileTools ", pct["repo-url"], " ", pct_rev)
+
+lmdb = only(manifest["LMDB"])
+if any(key -> haskey(lmdb, key), ("repo-url", "repo-rev", "path")) || get(lmdb, "pinned", false)
+    error("Expected an unpinned registry release of LMDB, got $lmdb")
 end
-for (name, minimum) in ("CompilerCaching" => v"0.6.1", "CEnum" => v"1.0.0", "ObjectFile" => v"0.6.2")
+println("CI_SOURCE LMDB registry ", lmdb["git-tree-sha1"])
+for (name, minimum) in ("LMDB" => v"3.0.2", "CompilerCaching" => v"0.6.1",
+                        "CEnum" => v"1.0.0", "ObjectFile" => v"0.6.2")
     selected = VersionNumber(only(manifest[name])["version"])
     selected >= minimum || error("$name resolved below the validated current line")
     println("CI_DEPENDENCY ", name, " ", selected)
