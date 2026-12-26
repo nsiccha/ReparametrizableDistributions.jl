@@ -70,12 +70,24 @@ end
         @test a == saved
     end
 
-    # The log weights fit in Float16 even though the first suffix does not.
-    narrow = zeros(Float16, 3)
-    reference = zeros(3)
-    lp_ref, _ = dirichlet_log_simplex!(reference, s; alpha=40000.)
-    lp, _ = dirichlet_log_simplex!(narrow, s; alpha=fill(Float16(40000), 3))
-    @test lp ≈ lp_ref
+    # Even a finite suffix can lose a small concentration. Only the stored
+    # weights should round when the output is narrower than the density.
+    for a in (fill(Float16(40000), 3), Float16[0.25, 0.75, 2048],
+              Float16[1, 0.2, 0.1], Float32[1, 0.2, 0.1])
+        reference = zeros(3)
+        narrow = similar(a)
+        expected = dirichlet_log_simplex!(reference, s; alpha=Float64.(a))
+        @test dirichlet_log_simplex!(narrow, s; alpha=a) == expected
+        @test narrow == eltype(a).(reference)
+    end
+
+    # Repeated addition of one in Float16 stops changing at 2^precision.
+    K = 2^precision(Float16) + 17
+    coords = zeros(K-1)
+    narrow = zeros(Float16, K)
+    reference = zeros(K)
+    expected = dirichlet_log_simplex!(reference, coords; alpha=1.0)
+    @test dirichlet_log_simplex!(narrow, coords; alpha=ones(Float16, K)) == expected
     @test narrow == Float16.(reference)
 
     # These log weights fit comfortably in Float32, even though the
@@ -121,9 +133,23 @@ end
     end
 end
 
-function dirichlet_contract_allocations(lw, s, a, centering::C) where {C}
-    dirichlet_log_simplex!(lw, s; alpha=a, centering)
-    @allocated dirichlet_log_simplex!(lw, s; alpha=a, centering)
+function dirichlet_contract_allocations(lw, s, alpha, centering::C, init=(0.0, 0)) where {C}
+    dirichlet_log_simplex!(lw, s; alpha, centering, init)
+    @allocated dirichlet_log_simplex!(lw, s; alpha, centering, init)
+end
+
+# A start such as (0, 0) must not change type inside the loop, which allocates,
+# nor come back unchanged from a transform that consumes nothing.
+@testset "density start types" begin
+    for K in 1:3, alpha in (0.7, fill(0.7, K))
+        lw, x = zeros(K), fill(0.3, K-1)
+        expected = dirichlet_log_simplex!(lw, x; alpha, init=(2.0, 0))
+        for start in (2, 2f0, 2.0)
+            result = @inferred dirichlet_log_simplex!(lw, x; alpha, init=(start, 0))
+            @test result === expected
+            @test dirichlet_contract_allocations(lw, x, alpha, 0, (start, 0)) == 0
+        end
+    end
 end
 
 @testset "Dirichlet allocation contract" begin

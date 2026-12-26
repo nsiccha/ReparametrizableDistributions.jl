@@ -1,7 +1,7 @@
 name = "ReparametrizableDistributions"
 uuid = "7d03e222-df96-4b80-bcdc-d089be88b5f2"
 authors = ["Nikolas Siccha <nikolas.siccha@aalto.fi>"]
-version = "0.4.0"
+version = "0.4.1"
 
 [deps]
 LogExpFunctions = "2ab3a3ac-af41-5b50-aa03-7779005ae688"

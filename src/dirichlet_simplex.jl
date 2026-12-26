@@ -1,6 +1,4 @@
 _valid_concentration(a) = 0 < a < Inf
-_check_dirichlet_concentration(a) =
-    _valid_concentration(a) || throw(DomainError(a, "Dirichlet concentration must be positive and finite"))
 
 # Products, logs and the accumulated density need at least Float64 precision.
 _working_precision(a) = convert(promote_type(Float64, typeof(a)), a)
@@ -59,11 +57,12 @@ without forming `V_k`. Their sum equals
 normalizer. It is not split into those two terms, because both grow like
 `log σ(s_k) / a_k` and cancel at small concentrations.
 
-The cost is linear in `K`. The suffix sums `b_k` are accumulated from the end
-in floating-point arithmetic, so an earlier large concentration never swamps
-a later small one. They reuse `log_values` when its element type can hold the
-promoted concentration type; otherwise a temporary vector preserves their
-precision and range. `K ≥ 1`; `K = 1` writes `log_values[1] = 0` and
+The cost is linear in `K`. For vector concentrations, the suffix sums `b_k`
+accumulate from the end in at least Float64 precision. They reuse `log_values`
+when its element type holds the working precision. Otherwise a temporary
+vector keeps rounding of the output separate from the density calculation.
+Scalar concentrations need no temporary vector.
+`K ≥ 1`; `K = 1` writes `log_values[1] = 0` and
 consumes nothing. The same frame, with this default, is StanBlocks'
 `dirichlet_stick_log_simplex`/`dirichlet_stick_lpdf` for Stan programs.
 """
@@ -117,7 +116,8 @@ end
     lp, pos
 end
 
-_check_concentrations(alpha::Real, K) = _check_dirichlet_concentration(alpha)
+_check_concentrations(alpha::Real, K) =
+    _valid_concentration(alpha) || throw(DomainError(alpha, "Dirichlet concentration must be positive and finite"))
 
 @_save_body _check_body function _check_concentrations(alpha::AbstractVector, K)
     length(alpha) == K || throw(DimensionMismatch(
@@ -132,21 +132,13 @@ _concentration(alpha::Real, k) = alpha
 _concentration(alpha::AbstractVector, k) = alpha[k]
 
 # b_k = a_{k+1} + … + a_K. A symmetric concentration needs no storage; a
-# vector's suffix sums normally reuse log_values[1:K-1]. Do not wrap integer
-# sums or narrow the concentrations just because the output has lower precision.
+# vector's suffix sums normally reuse log_values[1:K-1]. Choose their precision
+# before summing: a narrow sum can lose small terms without overflowing.
 _tail_concentrations(log_values, alpha::Real) = nothing
 function _tail_concentrations(log_values, alpha::AbstractVector)
-    T = float(promote_type(eltype(log_values), eltype(alpha)))
+    T = float(promote_type(Float64, eltype(log_values), eltype(alpha)))
     tails = T === eltype(log_values) ? log_values : similar(log_values, T, length(log_values) - 1)
     _sum_tails!(tails, alpha)
-    # All concentrations are positive. If the largest suffix overflows
-    # narrow storage, recompute in working precision before using any tail.
-    W = promote_type(Float64, T)
-    if W !== T && length(alpha) > 1 && !isfinite(tails[1])
-        wide = similar(log_values, W, length(alpha) - 1)
-        _sum_tails!(wide, alpha)
-        return wide
-    end
     tails
 end
 # Float64 storage already has the working precision and range, so the sums stay
@@ -167,7 +159,7 @@ end
     nothing
 end
 _tail_concentration(tails, log_values, alpha::Real, k, K) = (K - k) * _working_precision(alpha)
-_tail_concentration(tails, log_values, alpha::AbstractVector, k, K) = _working_precision(tails[k])
+_tail_concentration(tails, log_values, alpha::AbstractVector, k, K) = tails[k]
 _tail_concentration(::Nothing, log_values, alpha::AbstractVector, k, K) = log_values[k]
 
 # Stick scale concentration^(1-c) and its logarithm. The integer default
