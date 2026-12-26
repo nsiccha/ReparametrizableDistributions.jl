@@ -2,6 +2,11 @@ module ReactiveKernelsTests
 
 using Test, Libdl, Enzyme, ReactiveKernels, ReparametrizableDistributions
 
+# Earlier releases bundled the C++ exporter in ReactiveKernels itself.
+if pkgversion(ReactiveKernels) >= v"0.2.346"
+    import ReactiveKernelsCpp
+end
+
 # Read the written buffer as well as both return values in the caller.
 @traceable function sticks(s, alpha)
     lw = similar(s, length(s) + 1)
@@ -158,13 +163,18 @@ end
              "v[:len(v) // 2], v[len(v) // 2:]"))
         @test first_sticks(kernel, s, alpha) == sticks(s, alpha)
         jax = jax_source(kernel; have=(:s, :alpha), want=:result)
-        cpp = [cpp_unit(kernel, alpha, runtime) for runtime in (:exceptions, :portable)]
+        # C++ translation of similar and logbeta first shipped in 0.2.141.
+        cpp = if pkgversion(ReactiveKernels) >= v"0.2.141"
+            [cpp_unit(kernel, alpha, runtime) for runtime in (:exceptions, :portable)]
+        end
         if isempty(python)
             @test_skip "Set RK_JAX_PYTHON to run the JAX comparisons"
         else
             check_jax(jax, python, inputs, cases, python_inputs)
         end
-        if compiler === nothing
+        if cpp === nothing
+            @test_skip "Dirichlet C++ export requires ReactiveKernels 0.2.141 or later"
+        elseif compiler === nothing
             @test_skip "Install a C++17 compiler to run the C++ comparisons"
         else
             foreach(source -> check_cpp(source, compiler, inputs, cases, invalid), cpp)

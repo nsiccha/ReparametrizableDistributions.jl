@@ -28,10 +28,15 @@ included, stays finite where `exp.(log_weights)` underflows. `centering=1` gives
 the centred logistic stick, and a function such as `a -> a^2 / (a^2 + 1)`
 centres each stick by its concentration.
 
-For JAX or C++ emission, load ReactiveKernels alongside
-ReparametrizableDistributions. The extension registers the Julia source
-automatically. This traceable helper returns the density, position and log
-weights for a scalar concentration or a vector of them.
+Loading ReactiveKernels alongside ReparametrizableDistributions registers
+the Julia source for JAX and C++ emission. Exporting this transform to C++
+requires ReactiveKernels 0.2.141 or later for `similar` and `logbeta`.
+Versions 0.2.141 through 0.2.345 bundle the C++ exporter. From 0.2.346
+onward, install `packages/ReactiveKernelsCpp` from the same ReactiveKernels
+commit and run `import ReactiveKernelsCpp` before calling `cpp_source`.
+
+This traceable helper returns the density, position and log weights for a
+scalar concentration or a vector of them.
 
 ```julia
 using ReparametrizableDistributions, ReactiveKernels
@@ -70,9 +75,8 @@ the concentration: the error in `lp` is about 3e-7 at `alpha=1e8` and 0.004 at
 `lkj_cholesky!` has no replacement here. Stay on 0.3.6, or copy
 [its source](https://github.com/nsiccha/ReparametrizableDistributions.jl/blob/a1f0c58eae73ba9dc2e7bd03b653231c49881bab/src/lkj_cholesky.jl).
 
-Consumers require `[compat] ReparametrizableDistributions = "0.4"`, and
-`ReactiveKernels = "0.1.672, 0.2"` for JAX or C++ emission. C++ emission was
-checked with ReactiveKernels 0.2.225.
+Consumers require `[compat] ReparametrizableDistributions = "0.4"`. The
+optional extension accepts `ReactiveKernels = "0.1.672, 0.2"`.
 Until registration, pin the approved commit on the repository's `dev` branch
 using a git source. A version in Project.toml alone does not register a release.
 
@@ -98,9 +102,33 @@ Tests use Distributions, FiniteDifferences and Enzyme to check densities,
 Jacobians, input preservation, output views, extreme coordinates and zero-point
 gradients. No sampler or web app is required.
 
-To exercise the optional extension, run `test/reactivekernels.jl` in a test
-environment that also contains ReactiveKernels. Set `RK_JAX_PYTHON` to a
-Python interpreter with JAX to compare the emitted values and derivatives
-with Julia and Enzyme. With a C++17 compiler on the path, the emitted C++ is
-compiled and its values compared too. The main test runner includes these checks
-when ReactiveKernels is available.
+### Optional export tests
+
+The main test runner includes `test/reactivekernels.jl` when ReactiveKernels
+is available. It generates JAX source on all supported versions. From
+0.2.141 it also generates both C++ runtimes (`:exceptions` and `:portable`),
+so current releases need ReactiveKernelsCpp even without a compiler.
+The comparisons passed with ReactiveKernels 0.2.141 and 0.2.225 (bundled
+exporter) and 0.2.371 (ReactiveKernelsCpp 0.1.6).
+
+After the Julia 1.10 setup above, run these commands from the repository root
+to test the current exporters in a copy of the test environment. Set
+`RK_JAX_PYTHON` to a Python interpreter with JAX for the value and gradient
+comparisons against Julia and Enzyme. Put a C++17 compiler named `c++` on
+the path to compile both runtimes and compare their values with Julia.
+
+```sh
+export_env="$(mktemp -d)"
+cp test/Project.toml test/Manifest.toml test/LocalPreferences.toml "$export_env/"
+for package in OutputSignatures Treebars ReactiveKernels; do
+    git clone --depth 1 "https://github.com/nsiccha/$package.jl.git" "$export_env/$package"
+done
+julia --startup-file=no --project="$export_env" -e '
+    using Pkg
+    root = dirname(Base.active_project())
+    paths = ("OutputSignatures", "Treebars", "ReactiveKernels",
+             "ReactiveKernels/packages/ReactiveKernelsCpp")
+    Pkg.develop([PackageSpec(path=joinpath(root, p)) for p in paths])
+'
+julia --startup-file=no --project="$export_env" test/reactivekernels.jl
+```
