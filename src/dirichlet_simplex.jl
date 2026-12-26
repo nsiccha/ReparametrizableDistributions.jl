@@ -32,8 +32,10 @@ the funnel between a weight and a small sampled concentration.
 `Dirichlet(K, alpha)`; every concentration must be positive and finite. `alpha`
 may depend on other parameters, and the result is differentiable in it.
 `log_values` is caller-owned output and must not alias `x` or `alpha`. Use
-`exp.(log_values)` where the weights themselves are needed; a weight below
-`floatmin` then rounds to zero while its logarithm and the density stay exact.
+`exp.(log_values)` when you need the weights themselves. For a floating-point
+type `T`, `floatmin(T)` is the smallest positive normal number. Exponentiation
+can yield a smaller positive number (a subnormal) or round to zero even when
+the log weight and log density are finite.
 
 Stick `k` is `V_k ~ Beta(a_k, b_k)`, with `b_k = a_{k+1} + … + a_K`, and
 `w_k = V_k * prod((1 - V_j) for j < k)`. Coordinate `s_k` gives it through
