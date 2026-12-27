@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- Accumulate vector concentrations in at least Float64 precision in
+  `dirichlet_log_simplex!`. With Float16 or Float32 output, rounding a finite
+  suffix sum could distort both the log density and the log weights. Narrow
+  outputs now use a temporary vector even when the sums fit in range.
+
 ## 0.4.0
 
 - **Breaking:** remove `lkj_cholesky!`, `simplex!` and `advance!!`, which
