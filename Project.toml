@@ -14,8 +14,9 @@ ReactiveKernels = "78e9f072-d36b-4c73-b7a3-751b0eb26cf9"
 ReactiveKernelsExt = "ReactiveKernels"
 
 [extras]
-# Only the optional export tests need the C++ backend.
+# Only the optional export tests need these backends.
 ReactiveKernelsCpp = "7aed6336-22ab-4d7f-8166-6ae0ccaa516a"
+ReactiveKernelsJAX = "fa048812-0f9d-4efb-96ab-a06c7e29b4a8"
 
 [compat]
 LogExpFunctions = "0.3, 1"

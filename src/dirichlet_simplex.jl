@@ -2,7 +2,7 @@ _valid_concentration(a) = 0 < a < Inf
 
 # Products, logs and the accumulated density need at least Float64 precision.
 _working_precision(a) = convert(promote_type(Float64, typeof(a)), a)
-# ReactiveKernels' C++ emitter does not translate promote_type.
+# C++ exporters before ReactiveKernelsCpp 0.1.11 lack promote_type.
 _working_precision(a::Float64) = a
 
 # log σ(x) and log σ(-x) differ by x. Compute the larger one directly,
@@ -74,8 +74,7 @@ end
 
 # Preserve a Julia body for the optional ReactiveKernels source provider, which
 # needs one for every method that loops or passes on a buffer to be written. The
-# emitters already implement Julia's one-based indexing for their arrays, but
-# translate no stepped range.
+# emitters already implement Julia's one-based indexing for their arrays.
 macro _save_body(name, def)
     esc(quote
         const $name = $(QuoteNode(def.args[2]))
@@ -142,7 +141,7 @@ function _tail_concentrations(log_values, alpha::AbstractVector)
     tails
 end
 # Float64 storage already has the working precision and range, so the sums stay
-# in log_values. The C++ emitter lets no helper return an array it was given.
+# in log_values. Older C++ exporters cannot return a borrowed array.
 @_save_body _tails_body function _tail_concentrations(log_values::AbstractVector{Float64},
                                                       alpha::AbstractVector{Float64})
     _sum_tails!(log_values, alpha)
@@ -151,6 +150,7 @@ end
 @_save_body _sum_tails_body function _sum_tails!(tails, alpha)
     K = length(alpha)
     tail = zero(eltype(tails))
+    # Keep the reverse traversal compatible with exporters without stepped ranges.
     for i in 1:K-1
         k = K - i
         tail += alpha[k+1]
