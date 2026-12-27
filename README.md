@@ -29,14 +29,21 @@ the centred logistic stick, and a function such as `a -> a^2 / (a^2 + 1)`
 centres each stick by its concentration.
 
 Loading ReactiveKernels alongside ReparametrizableDistributions registers
-the Julia source for JAX and C++ emission. Exporting this transform to C++
-requires ReactiveKernels 0.2.141 or later for `similar` and `logbeta`.
-Versions 0.2.141 through 0.2.345 bundle the C++ exporter. From 0.2.346
-onward, install `packages/ReactiveKernelsCpp` from the same ReactiveKernels
-commit and run `import ReactiveKernelsCpp` before calling `cpp_source`.
+the Julia source for JAX and C++ emission. Starting with the versions below,
+install the target package from the same commit as ReactiveKernels. Earlier
+versions bundle the corresponding exporter.
+
+| Target | First ReactiveKernels with a separate exporter | Required import |
+| --- | --- | --- |
+| JAX | 0.2.395 | `import ReactiveKernelsJAX` before `jax_source` |
+| C++ | 0.2.346 | `import ReactiveKernelsCpp` before `cpp_source` |
+
+C++ export of this transform requires ReactiveKernels 0.2.141 or later for
+`similar` and `logbeta`.
 
 This traceable helper returns the density, position and log weights for a
-scalar concentration or a vector of them.
+scalar concentration or a vector of them. Returning the full tuple from
+the default C++ runtime requires ReactiveKernelsCpp 0.1.11 or later.
 
 ```julia
 using ReparametrizableDistributions, ReactiveKernels
@@ -105,11 +112,9 @@ gradients. No sampler or web app is required.
 ### Optional export tests
 
 The main test runner includes `test/reactivekernels.jl` when ReactiveKernels
-is available. It generates JAX source on all supported versions. From
-0.2.141 it also generates both C++ runtimes (`:exceptions` and `:portable`),
-so current releases need ReactiveKernelsCpp even without a compiler.
-The comparisons passed with ReactiveKernels 0.2.141 and 0.2.225 (bundled
-exporter) and 0.2.371 (ReactiveKernelsCpp 0.1.6).
+is available. It generates JAX source on all supported versions and both C++
+runtimes (`:exceptions` and `:portable`) from 0.2.141. Current releases need
+both exporter packages even when Python or a C++ compiler is unavailable.
 
 After the Julia 1.10 setup above, run these commands from the repository root
 to test the current exporters in a copy of the test environment. Set
@@ -127,7 +132,8 @@ julia --startup-file=no --project="$export_env" -e '
     using Pkg
     root = dirname(Base.active_project())
     paths = ("OutputSignatures", "Treebars", "ReactiveKernels",
-             "ReactiveKernels/packages/ReactiveKernelsCpp")
+             "ReactiveKernels/packages/ReactiveKernelsCpp",
+             "ReactiveKernels/packages/ReactiveKernelsJAX")
     Pkg.develop([PackageSpec(path=joinpath(root, p)) for p in paths])
 '
 julia --startup-file=no --project="$export_env" test/reactivekernels.jl

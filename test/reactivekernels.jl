@@ -2,10 +2,15 @@ module ReactiveKernelsTests
 
 using Test, Libdl, Enzyme, ReactiveKernels, ReparametrizableDistributions
 
-# Earlier releases bundled the C++ exporter in ReactiveKernels itself.
+# Load each exporter from the first release that ships it separately.
 if pkgversion(ReactiveKernels) >= v"0.2.346"
     import ReactiveKernelsCpp
 end
+if pkgversion(ReactiveKernels) >= v"0.2.395"
+    import ReactiveKernelsJAX
+end
+const CPP_TUPLE = isdefined(@__MODULE__, :ReactiveKernelsCpp) &&
+                  pkgversion(ReactiveKernelsCpp) >= v"0.1.11"
 
 # Read the written buffer as well as both return values in the caller.
 @traceable function sticks(s, alpha)
@@ -13,7 +18,7 @@ end
     lp, pos = dirichlet_log_simplex!(lw, s; alpha=alpha)
     (lp, pos, lw)
 end
-# One array: the C++ emitter translates no tuple that holds one.
+# Older C++ exporters require one array instead of a tuple containing one.
 @traceable function packed_sticks(s, alpha)
     lw = similar(s, length(s) + 1)
     lp, _ = dirichlet_log_simplex!(lw, s; alpha=alpha)
@@ -108,9 +113,30 @@ cpp_formals(::Float64) = ("const double* s, int64_t ns, double alpha", "s, ns, a
 cpp_formals(::Vector{Float64}) = ("const double* s, int64_t ns, const double* alpha, int64_t na", "s, ns, alpha, na")
 function cpp_unit(kernel, alpha, runtime)
     formals, names = cpp_formals(alpha)
-    source = string(cpp_source(kernel; have=(:s, :alpha), want=:packed, name=:packed_sticks, runtime))
-    body = runtime === :portable ? "return packed_sticks($names, out, capacity, length);" :
-        "try { *length = packed_sticks($names, out, capacity); return 0; } catch (...) { return 1; }"
+    want = CPP_TUPLE ? :result : :packed
+    source = string(cpp_source(kernel; have=(:s, :alpha), want, name=:log_sticks, runtime))
+    body = if CPP_TUPLE
+        # Use the same result as Julia and JAX. Write the weights directly
+        # after the density in the test buffer and check the position too.
+        call = runtime === :portable ? "if (log_sticks(&inputs, &outputs)) return 1;" :
+            "try { log_sticks(&inputs, &outputs); } catch (...) { return 1; }"
+        """
+        if (capacity < 1) return 1;
+        log_sticks_inputs inputs{$names};
+        log_sticks_outputs outputs{};
+        auto& result = outputs.rk_result;
+        result.item_3.data = out + 1;
+        result.item_3.capacity = capacity - 1;
+        $call
+        if (result.item_2 != ns) return 1;
+        out[0] = result.item_1;
+        *length = result.item_3.length + 1;
+        return 0;
+        """
+    else
+        runtime === :portable ? "return log_sticks($names, out, capacity, length);" :
+            "try { *length = log_sticks($names, out, capacity); return 0; } catch (...) { return 1; }"
+    end
     source * """
 
     extern "C" int checked($formals, double* out, int64_t capacity, int64_t* length) {
