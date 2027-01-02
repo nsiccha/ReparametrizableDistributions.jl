@@ -116,9 +116,12 @@ is available. It generates JAX source on all supported versions and both C++
 runtimes (`:exceptions` and `:portable`) from 0.2.141. Current releases need
 both exporter packages even when Python or a C++ compiler is unavailable.
 
-After the Julia 1.10 setup above, run these commands from the repository root
-to test the current exporters in a copy of the test environment. Set
-`RK_JAX_PYTHON` to a Python interpreter with JAX for the value and gradient
+Since ReactiveKernels 0.2.404, the core and both exporters live under
+`packages/` in the same checkout. After the Julia 1.10 setup above, run these
+commands from the repository root to test the current exporters in a copy of
+the test environment.
+
+Set `RK_JAX_PYTHON` to a Python interpreter with JAX for the value and gradient
 comparisons against Julia and Enzyme. Put a C++17 compiler named `c++` on
 the path to compile both runtimes and compare their values with Julia.
 
@@ -131,7 +134,8 @@ done
 julia --startup-file=no --project="$export_env" -e '
     using Pkg
     root = dirname(Base.active_project())
-    paths = ("OutputSignatures", "Treebars", "ReactiveKernels",
+    paths = ("OutputSignatures", "Treebars",
+             "ReactiveKernels/packages/ReactiveKernels",
              "ReactiveKernels/packages/ReactiveKernelsCpp",
              "ReactiveKernels/packages/ReactiveKernelsJAX")
     Pkg.develop([PackageSpec(path=joinpath(root, p)) for p in paths])
